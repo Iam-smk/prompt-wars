@@ -145,6 +145,37 @@ describe('ChatGPT HTML Extraction Parser', () => {
     expect(res.messages[1].content).toContain('Silent words align');
   });
 
+  it('extracts conversations from OpenAI Octane SSR rows JSON', () => {
+    const octanePayload = {
+      label: 'Conversation',
+      rows: [
+        {
+          key: 'u1',
+          frame: { role: 'user', text: 'Explain prompt chaining.' },
+        },
+        {
+          key: 'a1',
+          frame: { role: 'assistant' },
+          source: {
+            markdown: '',
+            dil: {
+              fallbackMarkdown: 'Prompt chaining breaks tasks into **sequential steps**\\.',
+            },
+          },
+        },
+      ],
+    };
+    const html = `<html><head><title>Prompt Chaining</title></head><body><script type="application/json">${JSON.stringify(octanePayload)}</script></body></html>`;
+    const res = parseChatGptShareHtml(html, 'https://chatgpt.com/share/octane-test', 200);
+    expect(res.ok).toBe(true);
+    expect(res.parserStrategy).toBe('octane-ssr');
+    expect(res.conversationTitle).toBe('Prompt Chaining');
+    expect(res.promptCount).toBe(1);
+    expect(res.outputCount).toBe(1);
+    expect(res.messages[0].content).toBe('Explain prompt chaining.');
+    expect(res.messages[1].content).toBe('Prompt chaining breaks tasks into **sequential steps**.');
+  });
+
   it('extracts code blocks cleanly in DOM fallback mode without executing HTML', () => {
     const html = `
       <html>

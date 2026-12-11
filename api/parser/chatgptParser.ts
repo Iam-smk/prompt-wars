@@ -325,6 +325,133 @@ function unescapeJsStringLiteral(inner: string): string | null {
   }
 }
 
+function cleanOctaneMarkdown(raw: string): string {
+  const decodeEntities = (s: string) =>
+    s
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+
+  const fenceRegex = /(```[\s\S]*?```)/g;
+  const parts = raw.split(fenceRegex);
+  const cleaned = parts
+    .map((part) => {
+      if (part.startsWith('```') && part.endsWith('```')) {
+        return decodeEntities(part);
+      }
+      return decodeEntities(part).replace(/\\([.!:\-_()[\]#>+*`~|&])/g, '$1');
+    })
+    .join('');
+
+  return sanitizeExtractedText(cleaned);
+}
+
+/**
+ * Strategy 0: Parse OpenAI Octane SSR JSON payload ({"label":"Conversation","rows":[...]}).
+ */
+function tryParseOctaneConversation($: cheerio.CheerioAPI): {
+  title?: string;
+  messages: ExtractedMessage[];
+  warnings: string[];
+} | null {
+  const scripts = $('script')
+    .map((_, el) => $(el).html() || '')
+    .get();
+
+  for (const script of scripts) {
+    if (!script.includes('"rows"') || !script.includes('"frame"')) continue;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(script);
+    } catch {
+      continue;
+    }
+
+    if (!Array.isArray(parsed.rows) || parsed.rows.length === 0) continue;
+
+    const messages: ExtractedMessage[] = [];
+    const warnings: string[] = [];
+    let seq = 1;
+    let lastUserSequence: number | null = null;
+
+    for (const rawRow of parsed.rows) {
+      if (!rawRow || typeof rawRow !== 'object') continue;
+      const row = rawRow as Record<string, unknown>;
+      const frame = (row.frame && typeof row.frame === 'object'
+        ? row.frame
+        : {}) as Record<string, unknown>;
+      const source = (row.source && typeof row.source === 'object'
+        ? row.source
+        : {}) as Record<string, unknown>;
+      const dil = (source.dil && typeof source.dil === 'object'
+        ? source.dil
+        : {}) as Record<string, unknown>;
+
+      const roleAttr = String(frame.role || '').toLowerCase();
+      if (roleAttr !== 'user' && roleAttr !== 'assistant') continue;
+
+      let text = '';
+      if (typeof source.markdown === 'string' && source.markdown.trim()) {
+        text = cleanOctaneMarkdown(source.markdown);
+      } else if (typeof dil.fallbackMarkdown === 'string' && dil.fallbackMarkdown.trim()) {
+        text = cleanOctaneMarkdown(dil.fallbackMarkdown);
+      } else if (typeof frame.text === 'string' && frame.text.trim()) {
+        text = sanitizeExtractedText(frame.text);
+      } else if (typeof frame.markdownHtml === 'string' && frame.markdownHtml.trim()) {
+        text = sanitizeExtractedText(cheerio.load(frame.markdownHtml).text());
+      } else if (dil.constants && typeof dil.constants === 'object') {
+        const vals = Object.values(dil.constants as Record<string, unknown>)
+          .filter((v): v is string => typeof v === 'string')
+          .join(' ');
+        text = sanitizeExtractedText(vals);
+      }
+
+      if (!text) continue;
+
+      const role: ExtractedRole = roleAttr;
+      if (role === 'user') {
+        lastUserSequence = seq;
+        messages.push({
+          sequenceNumber: seq,
+          role,
+          content: text,
+          associatedPromptSequence: null,
+        });
+      } else {
+        if (lastUserSequence === null) {
+          warnings.push(`Assistant message #${seq} has no preceding user prompt.`);
+        }
+        messages.push({
+          sequenceNumber: seq,
+          role,
+          content: text,
+          associatedPromptSequence: lastUserSequence,
+        });
+      }
+      seq += 1;
+    }
+
+    if (messages.length > 0) {
+      for (let i = 0; i < messages.length; i++) {
+        const cur = messages[i];
+        if (cur.role === 'user') {
+          const next = messages[i + 1];
+          if (!next || next.role !== 'assistant') {
+            warnings.push(
+              `Prompt #${cur.sequenceNumber} does not have a paired AI output immediately following it.`
+            );
+          }
+        }
+      }
+      return { messages, warnings };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Strategy 1: Parse React Router / Remix streamController.enqueue(...) payloads.
  */
@@ -583,6 +710,23 @@ export function parseChatGptShareHtml(
     .text()
     .replace(/\s*[-|]\s*ChatGPT\s*$/i, '')
     .trim();
+
+  // Strategy 0: OpenAI Octane SSR rows payload
+  const octane = tryParseOctaneConversation($);
+  if (octane && octane.messages.length > 0) {
+    const promptCount = octane.messages.filter((m) => m.role === 'user').length;
+    const outputCount = octane.messages.filter((m) => m.role === 'assistant').length;
+    return {
+      ok: true,
+      canonicalUrl,
+      conversationTitle: pageTitle || 'ChatGPT Conversation',
+      messages: octane.messages,
+      promptCount,
+      outputCount,
+      warnings: octane.warnings,
+      parserStrategy: 'octane-ssr',
+    };
+  }
 
   const rawData =
     tryParseTurboStream($) ||
