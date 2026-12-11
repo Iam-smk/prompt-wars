@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { validateChatGptShareUrl } from './validation/urlValidator';
-import { checkRateLimit, readResponseTextWithLimit } from './_lib/security';
-import { parseChatGptShareHtml } from './parser/chatgptParser';
-import type { ExtractionResult } from './parser/types';
+import { validateChatGptShareUrl } from './validation/urlValidator.js';
+import { checkRateLimit, readResponseTextWithLimit } from './_lib/security.js';
+import { parseChatGptShareHtml } from './parser/chatgptParser.js';
+import type { ExtractionResult } from './parser/types.js';
 
 const MAX_REDIRECTS = 3;
 
@@ -75,6 +75,34 @@ export default async function handler(
   req: VercelRequest,
   res: VercelResponse
 ): Promise<void> {
+  try {
+    await handleRequest(req, res);
+  } catch (fatalErr) {
+    if (!res.headersSent) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    }
+    const payload: ExtractionResult = {
+      ok: false,
+      canonicalUrl: '',
+      conversationTitle: '',
+      messages: [],
+      promptCount: 0,
+      outputCount: 0,
+      warnings: [],
+      errorCode: 'NETWORK_ERROR',
+      errorMessage:
+        fatalErr instanceof Error
+          ? fatalErr.message
+          : 'Unexpected server error while handling extraction request.',
+    };
+    res.status(500).json(payload);
+  }
+}
+
+async function handleRequest(
+  req: VercelRequest,
+  res: VercelResponse
+): Promise<void> {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -118,7 +146,16 @@ export default async function handler(
     return;
   }
 
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+  let body: Record<string, unknown> = {};
+  if (typeof req.body === 'string') {
+    try {
+      body = JSON.parse(req.body || '{}');
+    } catch {
+      body = {};
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    body = req.body as Record<string, unknown>;
+  }
   const rawUrl = typeof body.url === 'string' ? body.url : '';
 
   const validation = validateChatGptShareUrl(rawUrl);

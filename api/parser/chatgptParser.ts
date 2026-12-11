@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
-import { sanitizeExtractedText } from '../_lib/security';
-import type { ExtractedMessage, ExtractedRole, ExtractionResult } from './types';
+import { sanitizeExtractedText } from '../_lib/security.js';
+import type { ExtractedMessage, ExtractedRole, ExtractionResult } from './types.js';
 
 interface RawConversationNode {
   id?: string;
@@ -502,6 +502,21 @@ function tryParseDomFallback($: cheerio.CheerioAPI): {
  */
 function detectPageBlockers(html: string, statusCode: number): ExtractionResult | null {
   const lower = html.toLowerCase();
+
+  if (statusCode === 204 || !html.trim()) {
+    return {
+      ok: false,
+      canonicalUrl: '',
+      conversationTitle: '',
+      messages: [],
+      promptCount: 0,
+      outputCount: 0,
+      warnings: [],
+      errorCode: 'BOT_CHALLENGE',
+      errorMessage:
+        `ChatGPT returned an empty response (HTTP ${statusCode}). OpenAI's edge protection blocks automated server-side extraction on this link — please open your shared link in your browser, copy the conversation, and use "Paste Conversation Manually" below.`,
+    };
+  }
 
   if (statusCode === 404 || lower.includes("can't find shared conversation") || lower.includes('shared conversation not found')) {
     return {

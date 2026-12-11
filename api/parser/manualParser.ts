@@ -1,4 +1,4 @@
-import type { ExtractedMessage, ExtractedRole, ExtractionResult } from './types';
+import type { ExtractedMessage, ExtractedRole, ExtractionResult } from './types.js';
 
 const ROLE_HEADER_REGEX =
   /^(?:#{1,4}\s*)?(?:\*\*|__)?\s*(you said|you|user|prompt|participant|chatgpt said|chatgpt|assistant|ai output|ai|model)\s*(?:\*\*|__)?\s*[:：]?\s*(.*)$/i;

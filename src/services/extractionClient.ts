@@ -13,8 +13,23 @@ export async function extractChatGptLink(url: string): Promise<ExtractionResult>
       body: JSON.stringify({ url }),
     });
 
-    const data = (await response.json()) as ExtractionResult;
-    return data;
+    const rawText = await response.text();
+    try {
+      const data = JSON.parse(rawText) as ExtractionResult;
+      return data;
+    } catch {
+      return {
+        ok: false,
+        canonicalUrl: url,
+        conversationTitle: '',
+        messages: [],
+        promptCount: 0,
+        outputCount: 0,
+        warnings: [],
+        errorCode: 'NETWORK_ERROR',
+        errorMessage: `Extraction server returned an unexpected non-JSON response (HTTP ${response.status}). Please use "Paste Conversation Manually" below.`,
+      };
+    }
   } catch (err) {
     return {
       ok: false,

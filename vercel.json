@@ -5,15 +5,10 @@
   "outputDirectory": "dist",
   "functions": {
     "api/extract-chatgpt.ts": {
-      "maxDuration": 30,
-      "memory": 512
+      "maxDuration": 15
     }
   },
   "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/$1"
-    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
