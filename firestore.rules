@@ -1,0 +1,221 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocExists() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin' ||
+        (userDocExists() && userDoc().role == 'admin' && userDoc().disabled != true)
+      );
+    }
+
+    function isTeamMember(teamId) {
+      return isSignedIn() &&
+        userDocExists() &&
+        userDoc().role == 'team' &&
+        userDoc().disabled != true &&
+        userDoc().teamId == teamId;
+    }
+
+    function teamIsActive(teamId) {
+      return exists(/databases/$(database)/documents/teams/$(teamId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)).data.status == 'active';
+    }
+
+    function roundIsOpen(roundId) {
+      return exists(/databases/$(database)/documents/rounds/$(roundId)) &&
+        get(/databases/$(database)/documents/rounds/$(roundId)).data.status == 'open' &&
+        get(/databases/$(database)/documents/rounds/$(roundId)).data.submissionOpen == true;
+    }
+
+    function roundResultsVisibleToTeams(roundId) {
+      return exists(/databases/$(database)/documents/rounds/$(roundId)) &&
+        get(/databases/$(database)/documents/rounds/$(roundId)).data.resultsVisibility in ['team_only', 'public'];
+    }
+
+    function contestPublicLeaderboard() {
+      return exists(/databases/$(database)/documents/contests/default) &&
+        get(/databases/$(database)/documents/contests/default).data.publicLeaderboardEnabled == true;
+    }
+
+    function contestAllowsSelfRegistration() {
+      return !exists(/databases/$(database)/documents/contests/default) ||
+        get(/databases/$(database)/documents/contests/default).data.allowSelfRegistration == true;
+    }
+
+    function submissionEditableByTeam(submissionId, teamId) {
+      return exists(/databases/$(database)/documents/submissions/$(submissionId)) &&
+        get(/databases/$(database)/documents/submissions/$(submissionId)).data.teamId == teamId &&
+        get(/databases/$(database)/documents/submissions/$(submissionId)).data.status in ['draft', 'reopened'];
+    }
+
+    // Users collection: strictly prevent client-side privilege escalation
+    match /users/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.uid == uid &&
+        request.resource.data.role == 'team' &&
+        request.resource.data.disabled == false
+      );
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.disabled == resource.data.disabled &&
+        request.resource.data.teamId == resource.data.teamId
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Contest global settings
+    match /contests/{contestId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Teams: private to own team and admins
+    match /teams/{teamId} {
+      allow read: if isAdmin() || isTeamMember(teamId);
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        contestAllowsSelfRegistration() &&
+        request.resource.data.captainUserId == request.auth.uid &&
+        request.resource.data.status == 'active'
+      );
+      allow update: if isAdmin() || (
+        isTeamMember(teamId) &&
+        request.resource.data.status == resource.data.status &&
+        request.resource.data.captainUserId == resource.data.captainUserId &&
+        request.resource.data.teamCode == resource.data.teamCode
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Rounds: readable by signed-in participants or when publicly visible
+    match /rounds/{roundId} {
+      allow read: if isSignedIn() || resource.data.resultsVisibility == 'public';
+      allow write: if isAdmin();
+    }
+
+    // Rubrics: readable by signed-in users, editable only by admins
+    match /rubrics/{rubricId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Submissions: strictly isolated per team and locked after submission
+    match /submissions/{submissionId} {
+      allow read: if isAdmin() || isTeamMember(resource.data.teamId);
+      allow create: if isAdmin() || (
+        isTeamMember(request.resource.data.teamId) &&
+        teamIsActive(request.resource.data.teamId) &&
+        roundIsOpen(request.resource.data.roundId) &&
+        request.resource.data.status in ['draft', 'submitted']
+      );
+      allow update: if isAdmin() || (
+        isTeamMember(resource.data.teamId) &&
+        teamIsActive(resource.data.teamId) &&
+        roundIsOpen(resource.data.roundId) &&
+        resource.data.status in ['draft', 'reopened'] &&
+        request.resource.data.status in ['draft', 'submitted'] &&
+        request.resource.data.teamId == resource.data.teamId &&
+        request.resource.data.roundId == resource.data.roundId
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Conversations: strictly isolated per team and editable only while submission is unlocked
+    match /conversations/{conversationId} {
+      allow read: if isAdmin() || isTeamMember(resource.data.teamId);
+      allow create: if isAdmin() || (
+        isTeamMember(request.resource.data.teamId) &&
+        teamIsActive(request.resource.data.teamId) &&
+        submissionEditableByTeam(request.resource.data.submissionId, request.resource.data.teamId)
+      );
+      allow update: if isAdmin() || (
+        isTeamMember(resource.data.teamId) &&
+        request.resource.data.teamId == resource.data.teamId &&
+        request.resource.data.submissionId == resource.data.submissionId &&
+        submissionEditableByTeam(resource.data.submissionId, resource.data.teamId)
+      );
+      allow delete: if isAdmin() || (
+        isTeamMember(resource.data.teamId) &&
+        submissionEditableByTeam(resource.data.submissionId, resource.data.teamId)
+      );
+
+      // Messages subcollection: separate documents per message for scalability & pagination
+      match /messages/{messageId} {
+        allow read: if isAdmin() || isTeamMember(resource.data.teamId);
+        allow create: if isAdmin() || (
+          isTeamMember(request.resource.data.teamId) &&
+          teamIsActive(request.resource.data.teamId) &&
+          submissionEditableByTeam(request.resource.data.submissionId, request.resource.data.teamId)
+        );
+        allow update: if isAdmin() || (
+          isTeamMember(resource.data.teamId) &&
+          request.resource.data.teamId == resource.data.teamId &&
+          submissionEditableByTeam(resource.data.submissionId, resource.data.teamId)
+        );
+        allow delete: if isAdmin() || (
+          isTeamMember(resource.data.teamId) &&
+          submissionEditableByTeam(resource.data.submissionId, resource.data.teamId)
+        );
+      }
+    }
+
+    // Evaluations: admin-only write; teams can read ONLY finalized + released evaluations
+    match /evaluations/{evaluationId} {
+      allow read: if isAdmin() || (
+        isTeamMember(resource.data.teamId) &&
+        resource.data.evaluationStatus == 'finalized' &&
+        (resource.data.releasedToTeam == true || roundResultsVisibleToTeams(resource.data.roundId))
+      );
+      allow write: if isAdmin();
+    }
+
+    // Published Leaderboard snapshots: admin writes when publishing results
+    match /leaderboard/{entryId} {
+      allow read: if isAdmin() || contestPublicLeaderboard();
+      allow write: if isAdmin();
+    }
+
+    // Duplicate URL hash registry (stores count only, no team identifiers)
+    match /urlRegistry/{urlHash} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['urlHash', 'count', 'updatedAt']) &&
+        request.resource.data.count is int;
+      allow delete: if isAdmin();
+    }
+
+    // Immutable Audit Logs: admin create & read only
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}

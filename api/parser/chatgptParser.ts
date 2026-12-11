@@ -1,0 +1,660 @@
+import * as cheerio from 'cheerio';
+import { sanitizeExtractedText } from '../_lib/security';
+import type { ExtractedMessage, ExtractedRole, ExtractionResult } from './types';
+
+interface RawConversationNode {
+  id?: string;
+  parent?: string | null;
+  children?: string[];
+  message?: {
+    id?: string;
+    author?: { role?: string; name?: string };
+    content?: {
+      content_type?: string;
+      parts?: unknown[];
+      text?: string;
+      language?: string;
+    };
+    create_time?: number | string | null;
+    metadata?: {
+      model_slug?: string;
+      is_visually_hidden_from_conversation?: boolean;
+    };
+  } | null;
+}
+
+interface ExtractedRawData {
+  title?: string;
+  linearConversation?: RawConversationNode[];
+  mapping?: Record<string, RawConversationNode>;
+  currentNode?: string;
+  strategy: string;
+}
+
+/**
+ * Decodes React Router / Remix turbo-stream flat pool serialization safely.
+ */
+function decodeTurboStreamPool(pool: unknown[]): unknown {
+  if (!Array.isArray(pool) || pool.length === 0) return null;
+
+  const cache = new Map<number, unknown>();
+  const active = new Set<number>();
+
+  const resolve = (val: unknown, depth = 0): unknown => {
+    if (depth > 80) return undefined;
+    if (typeof val === 'number') {
+      if (val < 0) return undefined;
+      if (val >= pool.length || !Number.isInteger(val)) return val;
+      if (cache.has(val)) return cache.get(val);
+      if (active.has(val)) return undefined;
+
+      active.add(val);
+      const raw = pool[val];
+      let decoded: unknown;
+
+      if (raw === null || typeof raw !== 'object') {
+        decoded = raw;
+      } else if (Array.isArray(raw)) {
+        // Check special tagged tuples in turbo-stream (e.g. ["D", timestamp], ["M", ...])
+        if (raw[0] === 'D' && raw.length === 2 && typeof raw[1] === 'number') {
+          decoded = new Date(raw[1]).toISOString();
+        } else if (raw[0] === 'M') {
+          const obj: Record<string, unknown> = {};
+          for (let i = 1; i + 1 < raw.length; i += 2) {
+            const k = resolve(raw[i], depth + 1);
+            const v = resolve(raw[i + 1], depth + 1);
+            if (typeof k === 'string') obj[k] = v;
+          }
+          decoded = obj;
+        } else if (raw[0] === 'S') {
+          decoded = raw.slice(1).map((item) => resolve(item, depth + 1));
+        } else {
+          decoded = raw.map((item) =>
+            typeof item === 'number' ? resolve(item, depth + 1) : resolveRaw(item, depth + 1)
+          );
+        }
+      } else {
+        decoded = resolveObject(raw as Record<string, unknown>, depth + 1);
+      }
+
+      active.delete(val);
+      cache.set(val, decoded);
+      return decoded;
+    }
+    return resolveRaw(val, depth);
+  };
+
+  const resolveRaw = (val: unknown, depth: number): unknown => {
+    if (depth > 80 || val === null || typeof val !== 'object') return val;
+    if (Array.isArray(val)) {
+      return val.map((item) => resolve(item, depth + 1));
+    }
+    return resolveObject(val as Record<string, unknown>, depth + 1);
+  };
+
+  const resolveObject = (obj: Record<string, unknown>, depth: number): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      let keyName = k;
+      if (/^_\d+$/.test(k)) {
+        const keyIdx = Number(k.slice(1));
+        const resolvedKey = pool[keyIdx];
+        if (typeof resolvedKey === 'string') {
+          keyName = resolvedKey;
+        }
+      }
+      out[keyName] = resolve(v, depth + 1);
+    }
+    return out;
+  };
+
+  return resolve(0, 0);
+}
+
+/**
+ * Recursively searches an arbitrary decoded JSON tree for conversation structures.
+ */
+function findConversationPayload(
+  root: unknown,
+  strategy: string,
+  depth = 0
+): ExtractedRawData | null {
+  if (!root || typeof root !== 'object' || depth > 25) return null;
+
+  if (Array.isArray(root)) {
+    for (const item of root) {
+      const found = findConversationPayload(item, strategy, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  const record = root as Record<string, unknown>;
+
+  // Check if this object directly has linear_conversation or mapping
+  if (Array.isArray(record.linear_conversation) && record.linear_conversation.length > 0) {
+    return {
+      title: typeof record.title === 'string' ? record.title : undefined,
+      linearConversation: record.linear_conversation as RawConversationNode[],
+      strategy,
+    };
+  }
+
+  if (
+    record.mapping &&
+    typeof record.mapping === 'object' &&
+    !Array.isArray(record.mapping) &&
+    Object.keys(record.mapping as object).length > 0
+  ) {
+    const mappingValues = Object.values(record.mapping as Record<string, unknown>);
+    const looksLikeMapping = mappingValues.some(
+      (v) => v && typeof v === 'object' && ('message' in v || 'children' in v || 'parent' in v)
+    );
+    if (looksLikeMapping) {
+      return {
+        title: typeof record.title === 'string' ? record.title : undefined,
+        mapping: record.mapping as Record<string, RawConversationNode>,
+        currentNode: typeof record.current_node === 'string' ? record.current_node : undefined,
+        strategy,
+      };
+    }
+  }
+
+  for (const value of Object.values(record)) {
+    if (value && typeof value === 'object') {
+      const found = findConversationPayload(value, strategy, depth + 1);
+      if (found) return found;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Extracts text content from a ChatGPT message content object.
+ */
+function extractContentText(content: NonNullable<RawConversationNode['message']>['content']): string {
+  if (!content) return '';
+
+  if (content.content_type === 'code' && typeof content.text === 'string') {
+    const lang = content.language ? content.language : '';
+    return `\`\`\`${lang}\n${content.text}\n\`\`\``;
+  }
+
+  if (typeof content.text === 'string' && content.text.trim()) {
+    return sanitizeExtractedText(content.text);
+  }
+
+  if (Array.isArray(content.parts)) {
+    const chunks: string[] = [];
+    for (const part of content.parts) {
+      if (typeof part === 'string') {
+        chunks.push(part);
+      } else if (part && typeof part === 'object') {
+        const p = part as Record<string, unknown>;
+        if (typeof p.text === 'string') {
+          chunks.push(p.text);
+        } else if (p.content_type === 'image_asset_pointer') {
+          chunks.push('[Image Attachment]');
+        } else if (p.content_type === 'audio_transcription' && typeof p.text === 'string') {
+          chunks.push(p.text);
+        }
+      }
+    }
+    return sanitizeExtractedText(chunks.join('\n'));
+  }
+
+  return '';
+}
+
+/**
+ * Reconstructs an ordered linear sequence of user & assistant messages from raw nodes.
+ */
+function normalizeNodesToMessages(data: ExtractedRawData): {
+  messages: ExtractedMessage[];
+  warnings: string[];
+} {
+  let orderedNodes: RawConversationNode[] = [];
+
+  if (data.linearConversation && data.linearConversation.length > 0) {
+    orderedNodes = data.linearConversation;
+  } else if (data.mapping) {
+    const mapping = data.mapping;
+    let leafId: string | undefined = data.currentNode;
+
+    if (!leafId || !mapping[leafId]) {
+      // Find leaf node (prefer the deepest leaf with a message)
+      const candidates = Object.entries(mapping)
+        .filter(([, node]) => !node.children || node.children.length === 0)
+        .map(([id]) => id);
+      leafId = candidates[candidates.length - 1] || Object.keys(mapping).pop();
+    }
+
+    const walked: RawConversationNode[] = [];
+    const seen = new Set<string>();
+    let cur: string | null | undefined = leafId;
+
+    while (cur && mapping[cur] && !seen.has(cur)) {
+      seen.add(cur);
+      walked.push(mapping[cur]);
+      cur = mapping[cur].parent;
+    }
+
+    walked.reverse();
+    orderedNodes = walked;
+  }
+
+  const messages: ExtractedMessage[] = [];
+  const warnings: string[] = [];
+  let lastUserSequence: number | null = null;
+  let seq = 1;
+
+  for (const node of orderedNodes) {
+    const msg = node?.message;
+    if (!msg) continue;
+    if (msg.metadata?.is_visually_hidden_from_conversation) continue;
+
+    const rawRole = msg.author?.role;
+    if (rawRole !== 'user' && rawRole !== 'assistant') continue;
+
+    const contentType = msg.content?.content_type;
+    if (contentType === 'thoughts' || contentType === 'reasoning_recap') continue;
+
+    const text = extractContentText(msg.content);
+    if (!text) continue;
+
+    const role: ExtractedRole = rawRole;
+    let createdAt: string | null = null;
+    if (typeof msg.create_time === 'number' && msg.create_time > 0) {
+      createdAt = new Date(msg.create_time * 1000).toISOString();
+    } else if (typeof msg.create_time === 'string') {
+      createdAt = msg.create_time;
+    }
+
+    if (role === 'user') {
+      lastUserSequence = seq;
+      messages.push({
+        sequenceNumber: seq,
+        role,
+        content: text,
+        createdAt,
+        modelSlug: msg.metadata?.model_slug || null,
+        associatedPromptSequence: null,
+      });
+    } else {
+      if (lastUserSequence === null) {
+        warnings.push(`Assistant message #${seq} has no preceding user prompt.`);
+      }
+      messages.push({
+        sequenceNumber: seq,
+        role,
+        content: text,
+        createdAt,
+        modelSlug: msg.metadata?.model_slug || null,
+        associatedPromptSequence: lastUserSequence,
+      });
+    }
+
+    seq += 1;
+  }
+
+  // Check for trailing or consecutive unmatched prompts
+  for (let i = 0; i < messages.length; i++) {
+    const current = messages[i];
+    if (current.role === 'user') {
+      const next = messages[i + 1];
+      if (!next || next.role !== 'assistant') {
+        warnings.push(
+          `Prompt #${current.sequenceNumber} does not have a paired AI output immediately following it.`
+        );
+      }
+    }
+  }
+
+  return { messages, warnings };
+}
+
+/**
+ * Unescapes JS string literal contents extracted from streamController.enqueue("...").
+ */
+function unescapeJsStringLiteral(inner: string): string | null {
+  try {
+    return JSON.parse(`"${inner}"`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Strategy 1: Parse React Router / Remix streamController.enqueue(...) payloads.
+ */
+function tryParseTurboStream($: cheerio.CheerioAPI): ExtractedRawData | null {
+  const scripts = $('script')
+    .map((_, el) => $(el).html() || '')
+    .get();
+
+  const enqueuedPayloads: string[] = [];
+  const enqueuePattern = /streamController\.enqueue\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g;
+
+  for (const scriptContent of scripts) {
+    if (!scriptContent.includes('streamController.enqueue')) continue;
+    let match: RegExpExecArray | null;
+    enqueuePattern.lastIndex = 0;
+    while ((match = enqueuePattern.exec(scriptContent)) !== null) {
+      const unescaped = unescapeJsStringLiteral(match[1]);
+      if (unescaped) enqueuedPayloads.push(unescaped);
+    }
+  }
+
+  if (enqueuedPayloads.length === 0) return null;
+
+  const combined = enqueuedPayloads.join('');
+  const lines = combined.split('\n').filter((l) => l.trim().startsWith('['));
+
+  for (const line of lines) {
+    try {
+      const parsed = JSON.parse(line);
+      if (Array.isArray(parsed)) {
+        const decoded = decodeTurboStreamPool(parsed);
+        const found = findConversationPayload(decoded, 'react-router-turbo-stream');
+        if (found) return found;
+      }
+    } catch {
+      // Ignore malformed chunk lines
+    }
+  }
+
+  // Also try parsing each enqueued payload directly as JSON
+  for (const chunk of enqueuedPayloads) {
+    try {
+      const parsed = JSON.parse(chunk);
+      const decoded = Array.isArray(parsed) ? decodeTurboStreamPool(parsed) : parsed;
+      const found = findConversationPayload(decoded, 'react-router-turbo-stream-direct');
+      if (found) return found;
+    } catch {
+      // Ignore
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Strategy 2: Parse __NEXT_DATA__ script tag.
+ */
+function tryParseNextData($: cheerio.CheerioAPI): ExtractedRawData | null {
+  const nextDataText = $('#__NEXT_DATA__').html();
+  if (!nextDataText) return null;
+
+  try {
+    const json = JSON.parse(nextDataText);
+    return findConversationPayload(json, 'next-data');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Strategy 3: Scan inline scripts for embedded JSON containing linear_conversation or mapping.
+ */
+function tryParseEmbeddedJsonScripts($: cheerio.CheerioAPI): ExtractedRawData | null {
+  const scripts = $('script')
+    .map((_, el) => $(el).html() || '')
+    .get();
+
+  for (const script of scripts) {
+    if (!script.includes('linear_conversation') && !script.includes('"mapping"')) {
+      continue;
+    }
+
+    // Attempt direct JSON parse if script type is application/json
+    try {
+      const parsed = JSON.parse(script);
+      const found = findConversationPayload(parsed, 'embedded-json-script');
+      if (found) return found;
+    } catch {
+      // Not pure JSON; scan for JSON object boundaries
+    }
+
+    const startIdx = script.indexOf('{"');
+    if (startIdx >= 0) {
+      const lastBrace = script.lastIndexOf('}');
+      if (lastBrace > startIdx) {
+        try {
+          const candidate = JSON.parse(script.slice(startIdx, lastBrace + 1));
+          const found = findConversationPayload(candidate, 'embedded-json-slice');
+          if (found) return found;
+        } catch {
+          // Ignore
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Strategy 4: Safe HTML DOM fallback using semantic ChatGPT turn attributes.
+ */
+function tryParseDomFallback($: cheerio.CheerioAPI): {
+  title?: string;
+  messages: ExtractedMessage[];
+  warnings: string[];
+} | null {
+  const authorNodes = $('[data-message-author-role]');
+  if (authorNodes.length === 0) return null;
+
+  const messages: ExtractedMessage[] = [];
+  const warnings: string[] = [];
+  let seq = 1;
+  let lastUserSequence: number | null = null;
+
+  authorNodes.each((_, el) => {
+    const roleAttr = ($(el).attr('data-message-author-role') || '').toLowerCase();
+    if (roleAttr !== 'user' && roleAttr !== 'assistant') return;
+
+    // Convert <pre><code> blocks into fenced code blocks before extracting text
+    const clone = $(el).clone();
+    clone.find('pre').each((__, pre) => {
+      const codeEl = $(pre).find('code').first();
+      const langClass = (codeEl.attr('class') || '').match(/language-([a-zA-Z0-9_-]+)/);
+      const lang = langClass ? langClass[1] : '';
+      const codeText = (codeEl.length ? codeEl.text() : $(pre).text()).trim();
+      $(pre).replaceWith(`\n\`\`\`${lang}\n${codeText}\n\`\`\`\n`);
+    });
+
+    const text = sanitizeExtractedText(clone.text());
+    if (!text) return;
+
+    const role: ExtractedRole = roleAttr;
+    if (role === 'user') {
+      lastUserSequence = seq;
+      messages.push({
+        sequenceNumber: seq,
+        role,
+        content: text,
+        associatedPromptSequence: null,
+      });
+    } else {
+      if (lastUserSequence === null) {
+        warnings.push(`Assistant message #${seq} has no preceding user prompt.`);
+      }
+      messages.push({
+        sequenceNumber: seq,
+        role,
+        content: text,
+        associatedPromptSequence: lastUserSequence,
+      });
+    }
+
+    seq += 1;
+  });
+
+  if (messages.length === 0) return null;
+
+  const title = $('title').text().replace(/\s*\|\s*ChatGPT\s*$/i, '').trim() || undefined;
+  return { title, messages, warnings };
+}
+
+/**
+ * Detects Cloudflare / anti-bot gates, login walls, or missing-conversation pages.
+ */
+function detectPageBlockers(html: string, statusCode: number): ExtractionResult | null {
+  const lower = html.toLowerCase();
+
+  if (statusCode === 404 || lower.includes("can't find shared conversation") || lower.includes('shared conversation not found')) {
+    return {
+      ok: false,
+      canonicalUrl: '',
+      conversationTitle: '',
+      messages: [],
+      promptCount: 0,
+      outputCount: 0,
+      warnings: [],
+      errorCode: 'NOT_FOUND',
+      errorMessage:
+        'Conversation unavailable (404). Verify the shared link was created and has not been deleted in ChatGPT.',
+    };
+  }
+
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    lower.includes('just a moment...') ||
+    lower.includes('cf-browser-verification') ||
+    lower.includes('challenge-platform') ||
+    lower.includes('enable javascript and cookies to continue')
+  ) {
+    const isBot =
+      lower.includes('just a moment') ||
+      lower.includes('challenge-platform') ||
+      lower.includes('cf-browser-verification') ||
+      lower.includes('enable javascript and cookies');
+
+    return {
+      ok: false,
+      canonicalUrl: '',
+      conversationTitle: '',
+      messages: [],
+      promptCount: 0,
+      outputCount: 0,
+      warnings: [],
+      errorCode: isBot ? 'BOT_CHALLENGE' : 'RESTRICTED_OR_PRIVATE',
+      errorMessage: isBot
+        ? 'ChatGPT edge protection (anti-bot / Cloudflare challenge) blocked automated server extraction for this request. Please use the "Paste Conversation Manually" tab below to submit your transcript.'
+        : 'Private or restricted conversation. Ensure the link is publicly shared, or paste the conversation manually.',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Main parser entry point: takes raw HTML fetched from a ChatGPT share page and extracts messages.
+ */
+export function parseChatGptShareHtml(
+  html: string,
+  canonicalUrl: string,
+  statusCode = 200
+): ExtractionResult {
+  const blocker = detectPageBlockers(html, statusCode);
+  if (blocker) {
+    return { ...blocker, canonicalUrl };
+  }
+
+  const $ = cheerio.load(html);
+  const pageTitle = $('title')
+    .text()
+    .replace(/\s*[-|]\s*ChatGPT\s*$/i, '')
+    .trim();
+
+  const rawData =
+    tryParseTurboStream($) ||
+    tryParseNextData($) ||
+    tryParseEmbeddedJsonScripts($);
+
+  if (rawData) {
+    const { messages, warnings } = normalizeNodesToMessages(rawData);
+    if (messages.length === 0) {
+      return {
+        ok: false,
+        canonicalUrl,
+        conversationTitle: rawData.title || pageTitle || 'Untitled Conversation',
+        messages: [],
+        promptCount: 0,
+        outputCount: 0,
+        warnings,
+        parserStrategy: rawData.strategy,
+        errorCode: 'NO_MESSAGES_DETECTED',
+        errorMessage:
+          'No user prompts or assistant outputs were detected in this shared link. Please paste the conversation manually.',
+      };
+    }
+
+    const promptCount = messages.filter((m) => m.role === 'user').length;
+    const outputCount = messages.filter((m) => m.role === 'assistant').length;
+
+    return {
+      ok: true,
+      canonicalUrl,
+      conversationTitle: rawData.title || pageTitle || 'ChatGPT Conversation',
+      messages,
+      promptCount,
+      outputCount,
+      warnings,
+      parserStrategy: rawData.strategy,
+    };
+  }
+
+  // Fallback to semantic DOM parsing
+  const domFallback = tryParseDomFallback($);
+  if (domFallback && domFallback.messages.length > 0) {
+    const promptCount = domFallback.messages.filter((m) => m.role === 'user').length;
+    const outputCount = domFallback.messages.filter((m) => m.role === 'assistant').length;
+    return {
+      ok: true,
+      canonicalUrl,
+      conversationTitle: domFallback.title || pageTitle || 'ChatGPT Conversation',
+      messages: domFallback.messages,
+      promptCount,
+      outputCount,
+      warnings: domFallback.warnings,
+      parserStrategy: 'dom-fallback',
+    };
+  }
+
+  // Detect ChatGPT minimal OpenGraph metadata-only shell (served to non-browser HTTP clients)
+  const isChatGptShell =
+    $('meta[property="og:site_name"]').attr('content')?.toLowerCase() === 'chatgpt' &&
+    $('script').length === 0 &&
+    $('[data-message-author-role]').length === 0;
+
+  if (isChatGptShell) {
+    return {
+      ok: false,
+      canonicalUrl,
+      conversationTitle: pageTitle || '',
+      messages: [],
+      promptCount: 0,
+      outputCount: 0,
+      warnings: [],
+      errorCode: 'RESTRICTED_OR_PRIVATE',
+      errorMessage:
+        'ChatGPT served a metadata-only preview shell without conversation messages to the server request. OpenAI restricts automated server-side extraction on this link — please open your shared link in a browser, copy the conversation, and use "Paste Conversation Manually" below.',
+    };
+  }
+
+  return {
+    ok: false,
+    canonicalUrl,
+    conversationTitle: pageTitle || '',
+    messages: [],
+    promptCount: 0,
+    outputCount: 0,
+    warnings: [],
+    errorCode: 'UNSUPPORTED_STRUCTURE',
+    errorMessage:
+      'Unsupported page structure or client-rendered share page: no conversation transcript could be extracted automatically. Please use "Paste Conversation Manually" below.',
+  };
+}
