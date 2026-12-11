@@ -151,15 +151,17 @@ export async function fetchAllSubmissions(): Promise<SubmissionRecord[]> {
 }
 
 export async function fetchSubmissionConversations(
-  submissionId: string
+  submissionId: string,
+  teamId?: string
 ): Promise<ConversationRecord[]> {
-  const q = query(
-    collection(db, 'conversations'),
-    where('submissionId', '==', submissionId),
-    orderBy('orderIndex', 'asc')
-  );
+  const baseCol = collection(db, 'conversations');
+  const q = teamId
+    ? query(baseCol, where('submissionId', '==', submissionId), where('teamId', '==', teamId))
+    : query(baseCol, where('submissionId', '==', submissionId));
   const snap = await getDocs(q);
-  return snap.docs.map(mapConversationDoc);
+  return snap.docs
+    .map(mapConversationDoc)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
 }
 
 export async function fetchAllConversationsMetadata(): Promise<ConversationRecord[]> {
@@ -207,8 +209,11 @@ export async function fetchAllConversationMessages(
   return snap.docs.map(mapMessageDoc);
 }
 
-async function deleteExistingSubmissionConversations(submissionId: string): Promise<void> {
-  const existingConvs = await fetchSubmissionConversations(submissionId);
+async function deleteExistingSubmissionConversations(
+  submissionId: string,
+  teamId?: string
+): Promise<void> {
+  const existingConvs = await fetchSubmissionConversations(submissionId, teamId);
   for (const conv of existingConvs) {
     const msgs = await fetchAllConversationMessages(conv.conversationId);
     for (let i = 0; i < msgs.length; i += 400) {
@@ -237,7 +242,7 @@ export async function saveTeamRoundSubmission(params: {
 }): Promise<SubmissionRecord> {
   const { teamId, teamName, roundId, roundName, items, finalize } = params;
   const submissionId = makeSubmissionId(teamId, roundId);
-  const existing = await fetchSubmissionById(submissionId);
+  const existing = await fetchSubmissionById(submissionId).catch(() => null);
 
   const nextStatus: SubmissionStatus = finalize ? 'submitted' : 'draft';
   const nextAttemptCount = finalize
@@ -249,28 +254,27 @@ export async function saveTeamRoundSubmission(params: {
 
   // Create/update parent submission document first in draft state so child conversation rules pass
   const submissionRef = doc(db, 'submissions', submissionId);
-  await setDoc(
-    submissionRef,
-    {
-      submissionId,
-      teamId,
-      teamName,
-      roundId,
-      roundName,
-      status: existing?.status === 'reopened' ? 'reopened' : 'draft',
-      conversationCount: items.length,
-      promptCount: totalPrompts,
-      outputCount: totalOutputs,
-      attemptCount: existing?.attemptCount || 0,
-      conversationOrder: [],
-      createdAt: existing?.createdAt ? existing.createdAt : serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
+  const parentPayload: Record<string, unknown> = {
+    submissionId,
+    teamId,
+    teamName,
+    roundId,
+    roundName,
+    status: existing?.status === 'reopened' ? 'reopened' : 'draft',
+    conversationCount: items.length,
+    promptCount: totalPrompts,
+    outputCount: totalOutputs,
+    attemptCount: existing?.attemptCount || 0,
+    conversationOrder: [],
+    updatedAt: serverTimestamp(),
+  };
+  if (!existing) {
+    parentPayload.createdAt = serverTimestamp();
+  }
+  await setDoc(submissionRef, parentPayload, { merge: true });
 
   // Replace previous draft/reopened conversations cleanly
-  await deleteExistingSubmissionConversations(submissionId);
+  await deleteExistingSubmissionConversations(submissionId, teamId);
 
   const conversationIds: string[] = [];
 
@@ -302,7 +306,7 @@ export async function saveTeamRoundSubmission(params: {
       sourceType: item.sourceType,
       extractionStatus,
       parserStrategy: item.parserStrategy || 'manual',
-      warnings: item.warnings,
+      warnings: Array.isArray(item.warnings) ? item.warnings : [],
       orderIndex: idx,
       messageCount: item.messages.length,
       promptCount: item.promptCount,

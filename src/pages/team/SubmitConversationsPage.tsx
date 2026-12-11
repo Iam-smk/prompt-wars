@@ -94,7 +94,7 @@ export function SubmitConversationsPage() {
       setExistingSubmission(sub);
 
       if (sub) {
-        const convs = await fetchSubmissionConversations(subId).catch(() => []);
+        const convs = await fetchSubmissionConversations(subId, team.teamId).catch(() => []);
         if (convs.length > 0) {
           const loaded: DraftConversationItem[] = [];
           for (const c of convs) {

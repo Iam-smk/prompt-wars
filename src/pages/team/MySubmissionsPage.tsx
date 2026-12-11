@@ -63,7 +63,7 @@ export function MySubmissionsPage() {
       }
       setLoadingConv(true);
       try {
-        const convs = await fetchSubmissionConversations(sub.submissionId);
+        const convs = await fetchSubmissionConversations(sub.submissionId, team?.teamId);
         const withMsgs = await Promise.all(
           convs.map(async (conv) => ({
             conv,

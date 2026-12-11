@@ -127,7 +127,8 @@ service cloud.firestore {
 
     // Submissions: strictly isolated per team and locked after submission
     match /submissions/{submissionId} {
-      allow read: if isAdmin() || isTeamMember(resource.data.teamId);
+      allow get: if isAdmin() || (resource == null && isSignedIn()) || (resource != null && isTeamMember(resource.data.teamId));
+      allow list: if isAdmin() || isTeamMember(resource.data.teamId);
       allow create: if isAdmin() || (
         isTeamMember(request.resource.data.teamId) &&
         teamIsActive(request.resource.data.teamId) &&
@@ -148,7 +149,8 @@ service cloud.firestore {
 
     // Conversations: strictly isolated per team and editable only while submission is unlocked
     match /conversations/{conversationId} {
-      allow read: if isAdmin() || isTeamMember(resource.data.teamId);
+      allow get: if isAdmin() || (resource == null && isSignedIn()) || (resource != null && isTeamMember(resource.data.teamId));
+      allow list: if isAdmin() || isTeamMember(resource.data.teamId);
       allow create: if isAdmin() || (
         isTeamMember(request.resource.data.teamId) &&
         teamIsActive(request.resource.data.teamId) &&
@@ -167,7 +169,9 @@ service cloud.firestore {
 
       // Messages subcollection: separate documents per message for scalability & pagination
       match /messages/{messageId} {
-        allow read: if isAdmin() || isTeamMember(resource.data.teamId);
+        allow read: if isAdmin() ||
+          (resource != null && isTeamMember(resource.data.teamId)) ||
+          isTeamMember(get(/databases/$(database)/documents/conversations/$(conversationId)).data.teamId);
         allow create: if isAdmin() || (
           isTeamMember(request.resource.data.teamId) &&
           teamIsActive(request.resource.data.teamId) &&
@@ -187,7 +191,13 @@ service cloud.firestore {
 
     // Evaluations: admin-only write; teams can read ONLY finalized + released evaluations
     match /evaluations/{evaluationId} {
-      allow read: if isAdmin() || (
+      allow get: if isAdmin() || (
+        resource != null &&
+        isTeamMember(resource.data.teamId) &&
+        resource.data.evaluationStatus == 'finalized' &&
+        (resource.data.releasedToTeam == true || roundResultsVisibleToTeams(resource.data.roundId))
+      );
+      allow list: if isAdmin() || (
         isTeamMember(resource.data.teamId) &&
         resource.data.evaluationStatus == 'finalized' &&
         (resource.data.releasedToTeam == true || roundResultsVisibleToTeams(resource.data.roundId))
