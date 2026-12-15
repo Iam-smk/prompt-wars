@@ -48,6 +48,24 @@ async function main() {
     console.log('<article> count:', $('article').length);
     $('script').each((i, el) => {
       const txt = $(el).html() || '';
+      if (txt.includes('conversationSourceProtocol')) {
+        try {
+          const j = JSON.parse(txt);
+          console.log('Script 32 top keys:', Object.keys(j));
+          if (typeof j.serializedConversationState === 'string') {
+            try {
+              const state = JSON.parse(j.serializedConversationState);
+              console.log('serializedConversationState keys:', Object.keys(state));
+              if (Array.isArray(state.messages)) {
+                console.log('state.messages len:', state.messages.length);
+                state.messages.forEach((m: Record<string, unknown>, idx: number) => {
+                  console.log(`  msg[${idx}] keys=[${Object.keys(m).join(',')}] role=${m.role} attachments=${JSON.stringify(m.attachments || m.images || null)}`);
+                });
+              }
+            } catch {}
+          }
+        } catch {}
+      }
       if (txt.includes('"rows"') && txt.includes('"frame"')) {
         try {
           const parsed = JSON.parse(txt);
