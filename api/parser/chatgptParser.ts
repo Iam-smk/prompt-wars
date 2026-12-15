@@ -170,6 +170,143 @@ function findConversationPayload(
   return null;
 }
 
+const IGNORED_IMAGE_PATTERNS = [
+  'share-og.png',
+  'favicon',
+  'apple-touch-icon',
+  '/assets/',
+  'icon-',
+];
+
+function isLikelyImageUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  if (IGNORED_IMAGE_PATTERNS.some((p) => lower.includes(p))) return false;
+  if (
+    lower.includes('oaiusercontent.com') ||
+    lower.includes('oaidalleapiprod') ||
+    lower.includes('/backend-api/estuary/content') ||
+    lower.includes('dalle') ||
+    /\.(png|jpe?g|webp|gif)(\?|$)/i.test(lower)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function resolveImageUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/backend-api/estuary/content')) {
+    return `https://chatgpt.com${trimmed}`;
+  }
+  const pointerMatch = trimmed.match(/^(?:sediment|file-service):\/\/(file[_-][a-zA-Z0-9_-]+)/i);
+  if (pointerMatch) {
+    return `https://chatgpt.com/backend-api/estuary/content?id=${encodeURIComponent(pointerMatch[1])}`;
+  }
+  return null;
+}
+
+function formatImageMarkdown(url: string, alt?: string): string {
+  const safeAlt = (alt || 'Generated Image')
+    .replace(/[\[\]\r\n]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+  return `![${safeAlt || 'Generated Image'}](${url})`;
+}
+
+/**
+ * Recursively collects unique image attachments/URLs from an Octane row or message object.
+ */
+function collectImagesFromStructure(
+  root: unknown,
+  found: Map<string, string>,
+  depth = 0
+): void {
+  if (!root || typeof root !== 'object' || depth > 12) return;
+
+  if (Array.isArray(root)) {
+    for (const item of root) {
+      collectImagesFromStructure(item, found, depth + 1);
+    }
+    return;
+  }
+
+  const obj = root as Record<string, unknown>;
+  const altHint =
+    typeof obj.alt === 'string'
+      ? obj.alt
+      : typeof obj.prompt === 'string'
+      ? obj.prompt
+      : typeof obj.name === 'string'
+      ? obj.name
+      : typeof obj.title === 'string'
+      ? obj.title
+      : undefined;
+
+  const candidateKeys = [
+    'image_url',
+    'imageUrl',
+    'download_url',
+    'downloadUrl',
+    'thumbnail_url',
+    'thumbnailUrl',
+    'preview_url',
+    'previewUrl',
+    'asset_pointer',
+    'assetPointer',
+    'url',
+    'src',
+  ];
+
+  for (const key of candidateKeys) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      const resolved = resolveImageUrl(val);
+      if (resolved && (key !== 'url' && key !== 'src' ? true : isLikelyImageUrl(resolved))) {
+        if (!found.has(resolved)) {
+          found.set(resolved, altHint || 'Generated Image');
+        }
+      }
+    } else if (val && typeof val === 'object') {
+      const nestedUrl = (val as Record<string, unknown>).url;
+      const resolved = resolveImageUrl(nestedUrl);
+      if (resolved && !found.has(resolved)) {
+        found.set(resolved, altHint || 'Generated Image');
+      }
+    }
+  }
+
+  const skipKeys = new Set([
+    'approvedUrls',
+    'canonicalApprovedUrls',
+    'deniedUrls',
+    'references',
+    'actions',
+    'templates',
+    'code',
+  ]);
+
+  for (const [k, v] of Object.entries(obj)) {
+    if (skipKeys.has(k)) continue;
+    if (v && typeof v === 'object') {
+      collectImagesFromStructure(v, found, depth + 1);
+    } else if (typeof v === 'string' && v.includes('https://') && isLikelyImageUrl(v)) {
+      const urlMatches = v.match(/https:\/\/[^\s"'<>)]+/g) || [];
+      for (const m of urlMatches) {
+        if (isLikelyImageUrl(m) && !found.has(m)) {
+          found.set(m, altHint || 'Generated Image');
+        }
+      }
+    }
+  }
+}
+
 /**
  * Extracts text content from a ChatGPT message content object.
  */
@@ -195,7 +332,29 @@ function extractContentText(content: NonNullable<RawConversationNode['message']>
         if (typeof p.text === 'string') {
           chunks.push(p.text);
         } else if (p.content_type === 'image_asset_pointer') {
-          chunks.push('[Image Attachment]');
+          const meta = (p.metadata && typeof p.metadata === 'object'
+            ? p.metadata
+            : {}) as Record<string, unknown>;
+          const dalle = (meta.dalle && typeof meta.dalle === 'object'
+            ? meta.dalle
+            : {}) as Record<string, unknown>;
+          const rawUrl =
+            p.url ||
+            (p.image_url as Record<string, unknown> | undefined)?.url ||
+            dalle.url ||
+            p.asset_pointer;
+          const resolved = resolveImageUrl(rawUrl);
+          const alt =
+            typeof dalle.prompt === 'string'
+              ? dalle.prompt
+              : typeof p.alt === 'string'
+              ? p.alt
+              : 'Generated Image';
+          if (resolved) {
+            chunks.push(formatImageMarkdown(resolved, alt));
+          } else {
+            chunks.push('[Image Attachment]');
+          }
         } else if (p.content_type === 'audio_transcription' && typeof p.text === 'string') {
           chunks.push(p.text);
         }
@@ -360,6 +519,27 @@ function tryParseOctaneConversation($: cheerio.CheerioAPI): {
     .map((_, el) => $(el).html() || '')
     .get();
 
+  // Optional enrichment map from serializedConversationState by message id
+  const stateById = new Map<string, Record<string, unknown>>();
+  for (const script of scripts) {
+    if (!script.includes('serializedConversationState')) continue;
+    try {
+      const parsed = JSON.parse(script) as Record<string, unknown>;
+      if (typeof parsed.serializedConversationState === 'string') {
+        const state = JSON.parse(parsed.serializedConversationState) as Record<string, unknown>;
+        if (Array.isArray(state.messages)) {
+          for (const msg of state.messages) {
+            if (msg && typeof msg === 'object' && typeof (msg as Record<string, unknown>).id === 'string') {
+              stateById.set(String((msg as Record<string, unknown>).id), msg as Record<string, unknown>);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed enrichment payload
+    }
+  }
+
   for (const script of scripts) {
     if (!script.includes('"rows"') || !script.includes('"frame"')) continue;
     let parsed: Record<string, unknown>;
@@ -406,6 +586,36 @@ function tryParseOctaneConversation($: cheerio.CheerioAPI): {
           .filter((v): v is string => typeof v === 'string')
           .join(' ');
         text = sanitizeExtractedText(vals);
+      }
+
+      // Collect any generated or attached images for this turn
+      const foundImages = new Map<string, string>();
+      collectImagesFromStructure(frame, foundImages);
+      collectImagesFromStructure(source, foundImages);
+      const rowId = typeof row.key === 'string' ? row.key : typeof frame.id === 'string' ? frame.id : '';
+      if (rowId && stateById.has(rowId)) {
+        collectImagesFromStructure(stateById.get(rowId), foundImages);
+      }
+      if (typeof frame.markdownHtml === 'string' && frame.markdownHtml.includes('<img')) {
+        const $frag = cheerio.load(frame.markdownHtml);
+        $frag('img').each((_, img) => {
+          const resolved = resolveImageUrl($frag(img).attr('src'));
+          if (resolved && !foundImages.has(resolved)) {
+            foundImages.set(resolved, $frag(img).attr('alt') || 'Generated Image');
+          }
+        });
+      }
+
+      if (foundImages.size > 0) {
+        const imageMdLines: string[] = [];
+        for (const [imgUrl, alt] of foundImages.entries()) {
+          if (!text.includes(imgUrl)) {
+            imageMdLines.push(formatImageMarkdown(imgUrl, alt));
+          }
+        }
+        if (imageMdLines.length > 0) {
+          text = text ? `${text}\n\n${imageMdLines.join('\n\n')}` : imageMdLines.join('\n\n');
+        }
       }
 
       if (!text) continue;
@@ -589,6 +799,15 @@ function tryParseDomFallback($: cheerio.CheerioAPI): {
       const lang = langClass ? langClass[1] : '';
       const codeText = (codeEl.length ? codeEl.text() : $(pre).text()).trim();
       $(pre).replaceWith(`\n\`\`\`${lang}\n${codeText}\n\`\`\`\n`);
+    });
+
+    // Convert <img> tags into safe Markdown image syntax before extracting text
+    clone.find('img').each((__, img) => {
+      const resolved = resolveImageUrl($(img).attr('src'));
+      if (resolved) {
+        const alt = $(img).attr('alt') || 'Generated Image';
+        $(img).replaceWith(`\n${formatImageMarkdown(resolved, alt)}\n`);
+      }
     });
 
     const text = sanitizeExtractedText(clone.text());

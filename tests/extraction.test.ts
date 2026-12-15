@@ -176,6 +176,57 @@ describe('ChatGPT HTML Extraction Parser', () => {
     expect(res.messages[1].content).toBe('Prompt chaining breaks tasks into **sequential steps**.');
   });
 
+  it('extracts generated image URLs from Octane SSR attachments and sediment pointers', () => {
+    const octaneWithImage = {
+      label: 'Conversation',
+      rows: [
+        {
+          key: 'u1',
+          frame: { role: 'user', text: 'Create an image of a futuristic neon prompt arena' },
+        },
+        {
+          key: 'a1',
+          frame: {
+            role: 'assistant',
+            attachments: [
+              {
+                name: 'Neon Prompt Arena',
+                image_url: 'https://files.oaiusercontent.com/file-abc123/arena.png',
+              },
+            ],
+          },
+          source: {
+            markdown: 'Here is your futuristic neon prompt arena.',
+          },
+        },
+        {
+          key: 'u2',
+          frame: { role: 'user', text: 'Make another version' },
+        },
+        {
+          key: 'a2',
+          frame: { role: 'assistant' },
+          source: {
+            markdown: 'Generated a second version.',
+            dil: {
+              appData: {
+                image: {
+                  asset_pointer: 'sediment://file_000000009999',
+                  prompt: 'Cyberpunk arena v2',
+                },
+              },
+            },
+          },
+        },
+      ],
+    };
+    const html = `<html><head><title>Image Gen</title></head><body><script type="application/json">${JSON.stringify(octaneWithImage)}</script></body></html>`;
+    const res = parseChatGptShareHtml(html, 'https://chatgpt.com/share/img-test', 200);
+    expect(res.ok).toBe(true);
+    expect(res.messages[1].content).toContain('![Neon Prompt Arena](https://files.oaiusercontent.com/file-abc123/arena.png)');
+    expect(res.messages[3].content).toContain('![Cyberpunk arena v2](https://chatgpt.com/backend-api/estuary/content?id=file_000000009999)');
+  });
+
   it('extracts code blocks cleanly in DOM fallback mode without executing HTML', () => {
     const html = `
       <html>

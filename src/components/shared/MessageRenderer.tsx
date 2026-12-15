@@ -1,11 +1,23 @@
 import React, { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  ImageOff,
+  Maximize2,
+  X,
+} from 'lucide-react';
 
 interface BlockSegment {
   type: 'text' | 'code';
   content: string;
   language?: string;
 }
+
+const IMAGE_MARKDOWN_REGEX = /!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)/g;
+const LINK_OR_INLINE_REGEX = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/g;
 
 function splitCodeBlocks(raw: string): BlockSegment[] {
   const segments: BlockSegment[] = [];
@@ -38,12 +50,40 @@ function splitCodeBlocks(raw: string): BlockSegment[] {
   return segments;
 }
 
+function splitTextAndImages(
+  text: string
+): Array<{ type: 'text' | 'image'; content: string; alt?: string; url?: string }> {
+  const result: Array<{ type: 'text' | 'image'; content: string; alt?: string; url?: string }> = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  IMAGE_MARKDOWN_REGEX.lastIndex = 0;
+
+  while ((match = IMAGE_MARKDOWN_REGEX.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      result.push({ type: 'text', content: text.slice(lastIndex, match.index) });
+    }
+    result.push({
+      type: 'image',
+      content: match[0],
+      alt: match[1] || 'Generated Image',
+      url: match[2],
+    });
+    lastIndex = IMAGE_MARKDOWN_REGEX.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    result.push({ type: 'text', content: text.slice(lastIndex) });
+  }
+
+  return result;
+}
+
 /**
- * Renders inline backticks (`code`) and bold (**text**) safely as pure React nodes.
+ * Renders inline backticks (`code`), bold (**text**), and HTTPS markdown links safely as pure React nodes.
  * Never interprets or executes raw HTML or scripts.
  */
 function renderInlineSafe(line: string, highlightQuery?: string): React.ReactNode {
-  const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  const parts = line.split(LINK_OR_INLINE_REGEX);
   return parts.map((part, idx) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
       return (
@@ -60,6 +100,21 @@ function renderInlineSafe(line: string, highlightQuery?: string): React.ReactNod
         <strong key={idx} className="font-semibold text-white">
           {highlightText(part.slice(2, -2), highlightQuery)}
         </strong>
+      );
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/);
+    if (linkMatch) {
+      return (
+        <a
+          key={idx}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-cyan-300 underline decoration-cyan-500/40 underline-offset-2 hover:text-cyan-200"
+        >
+          <span>{highlightText(linkMatch[1], highlightQuery)}</span>
+          <ExternalLink className="h-3 w-3 inline" />
+        </a>
       );
     }
     return <React.Fragment key={idx}>{highlightText(part, highlightQuery)}</React.Fragment>;
@@ -80,6 +135,97 @@ function highlightText(text: string, query?: string): React.ReactNode {
     ) : (
       <React.Fragment key={i}>{piece}</React.Fragment>
     )
+  );
+}
+
+function ImageBlock({ url, alt }: { url: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  if (failed) {
+    return (
+      <div className="my-2.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-[#050811] p-3.5 text-xs">
+        <div className="flex items-center gap-2.5 text-slate-300 min-w-0">
+          <ImageOff className="h-4 w-4 shrink-0 text-amber-400" />
+          <div className="min-w-0">
+            <p className="font-medium text-slate-200 truncate">{alt}</p>
+            <p className="text-[11px] text-slate-400">
+              Image preview blocked by source host or expired link.
+            </p>
+          </div>
+        </div>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-medium text-cyan-300 hover:bg-cyan-500/20"
+        >
+          <span>Open Image</span>
+          <ExternalLink className="h-3 w-3" />
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="my-2.5 overflow-hidden rounded-xl border border-slate-700/80 bg-[#050811]">
+        <div className="relative group flex justify-center bg-black/40 p-2">
+          <img
+            src={url}
+            alt={alt}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setFailed(true)}
+            onClick={() => setLightboxOpen(true)}
+            className="max-h-[420px] w-auto max-w-full rounded-lg object-contain cursor-zoom-in"
+          />
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            className="absolute right-3 top-3 rounded-lg border border-slate-700 bg-slate-900/85 p-1.5 text-slate-200 opacity-0 group-hover:opacity-100 transition-opacity"
+            title="View full size"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t border-slate-800 bg-slate-900/60 px-3.5 py-2 text-[11px] text-slate-400">
+          <span className="truncate">{alt}</span>
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 text-cyan-300 hover:text-cyan-200"
+          >
+            <span>Open Original</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
+
+      {lightboxOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            className="absolute right-4 top-4 rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-200 hover:text-white"
+            aria-label="Close image preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={url}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-xl border border-slate-700 object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -139,8 +285,27 @@ export function MessageRenderer({
   const isLong = collapsible && content.length > collapseThreshold;
   const [expanded, setExpanded] = useState(!isLong);
 
-  const displayContent =
-    isLong && !expanded ? `${content.slice(0, collapseThreshold)}…` : content;
+  // Extract any images in the full message so images are never truncated away when collapsed
+  const allImages: Array<{ alt: string; url: string }> = [];
+  if (isLong && !expanded) {
+    let m: RegExpExecArray | null;
+    IMAGE_MARKDOWN_REGEX.lastIndex = 0;
+    while ((m = IMAGE_MARKDOWN_REGEX.exec(content)) !== null) {
+      allImages.push({ alt: m[1] || 'Generated Image', url: m[2] });
+    }
+  }
+
+  let displayContent = content;
+  if (isLong && !expanded) {
+    let sliceEnd = collapseThreshold;
+    // Avoid slicing inside an image markdown tag
+    const openImg = content.lastIndexOf('![', sliceEnd);
+    const closeImg = content.indexOf(')', openImg);
+    if (openImg !== -1 && closeImg > sliceEnd) {
+      sliceEnd = openImg;
+    }
+    displayContent = `${content.slice(0, sliceEnd)}…`;
+  }
 
   const segments = splitCodeBlocks(displayContent);
 
@@ -150,26 +315,44 @@ export function MessageRenderer({
         seg.type === 'code' ? (
           <CodeBlock key={idx} language={seg.language || 'text'} content={seg.content} />
         ) : (
-          <div key={idx} className="space-y-1.5 whitespace-pre-wrap">
-            {seg.content.split('\n').map((line, lineIdx) => {
-              if (line.startsWith('### ')) {
-                return (
-                  <h4 key={lineIdx} className="font-display text-sm font-semibold text-white pt-1">
-                    {renderInlineSafe(line.slice(4), highlightQuery)}
-                  </h4>
-                );
-              }
-              if (line.startsWith('## ')) {
-                return (
-                  <h3 key={lineIdx} className="font-display text-base font-semibold text-white pt-1">
-                    {renderInlineSafe(line.slice(3), highlightQuery)}
-                  </h3>
-                );
-              }
-              return <div key={lineIdx}>{renderInlineSafe(line, highlightQuery)}</div>;
-            })}
+          <div key={idx} className="space-y-2">
+            {splitTextAndImages(seg.content).map((chunk, cIdx) =>
+              chunk.type === 'image' && chunk.url ? (
+                <ImageBlock key={cIdx} url={chunk.url} alt={chunk.alt || 'Generated Image'} />
+              ) : (
+                <div key={cIdx} className="space-y-1.5 whitespace-pre-wrap">
+                  {chunk.content.split('\n').map((line, lineIdx) => {
+                    if (line.startsWith('### ')) {
+                      return (
+                        <h4 key={lineIdx} className="font-display text-sm font-semibold text-white pt-1">
+                          {renderInlineSafe(line.slice(4), highlightQuery)}
+                        </h4>
+                      );
+                    }
+                    if (line.startsWith('## ')) {
+                      return (
+                        <h3 key={lineIdx} className="font-display text-base font-semibold text-white pt-1">
+                          {renderInlineSafe(line.slice(3), highlightQuery)}
+                        </h3>
+                      );
+                    }
+                    return <div key={lineIdx}>{renderInlineSafe(line, highlightQuery)}</div>;
+                  })}
+                </div>
+              )
+            )}
           </div>
         )
+      )}
+
+      {isLong && !expanded && allImages.length > 0 && (
+        <div className="space-y-2">
+          {allImages
+            .filter((img) => !displayContent.includes(img.url))
+            .map((img, i) => (
+              <ImageBlock key={i} url={img.url} alt={img.alt} />
+            ))}
+        </div>
       )}
 
       {isLong && (
