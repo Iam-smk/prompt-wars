@@ -34,6 +34,7 @@ import {
   saveTeamRoundSubmission,
 } from '@/services/submissionService';
 import { extractChatGptLink, parseManualTranscriptText } from '@/services/extractionClient';
+import { compressImageFileToDataUrl } from '@/utils/imageCompress';
 import type { DraftConversationItem, RoundRecord, SubmissionRecord } from '@/types';
 import type { ExtractedRole } from '../../../api/parser/types';
 import { formatDateTime } from '@/utils/formatters';
@@ -318,6 +319,39 @@ export function SubmitConversationsPage() {
         };
       })
     );
+  };
+
+  const handleAttachImageFile = async (
+    localId: string,
+    sequenceNumber: number,
+    file: File
+  ) => {
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      const imageMd = `![ChatGPT Generated Image](${dataUrl})`;
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.localId !== localId) return it;
+          return {
+            ...it,
+            messages: it.messages.map((m) => {
+              if (m.sequenceNumber !== sequenceNumber) return m;
+              const hasToken = /\[\[CHATGPT_IMAGE\|[^\]]+\]\]/.test(m.content);
+              const nextContent = hasToken
+                ? m.content.replace(/\[\[CHATGPT_IMAGE\|[^\]]+\]\]/, imageMd)
+                : `${m.content}\n\n${imageMd}`.trim();
+              return { ...m, content: nextContent };
+            }),
+          };
+        })
+      );
+      showToast('Image attached to AI output', { variant: 'success' });
+    } catch (err) {
+      showToast('Could not attach image', {
+        description: err instanceof Error ? err.message : 'Invalid image file.',
+        variant: 'error',
+      });
+    }
   };
 
   const validItems = useMemo(
@@ -614,6 +648,11 @@ export function SubmitConversationsPage() {
                   allowRoleEdit={!readOnly && item.sourceType === 'manual_paste'}
                   onToggleRole={(seq, nextRole) =>
                     handleToggleRole(item.localId, seq, nextRole)
+                  }
+                  onAttachImageFile={
+                    !readOnly
+                      ? (seq, file) => handleAttachImageFile(item.localId, seq, file)
+                      : undefined
                   }
                 />
               ))}

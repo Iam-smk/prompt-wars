@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   ExternalLink,
+  Image as ImageIcon,
   ImageOff,
   Maximize2,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -16,7 +18,9 @@ interface BlockSegment {
   language?: string;
 }
 
-const IMAGE_MARKDOWN_REGEX = /!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)/g;
+const IMAGE_MARKDOWN_REGEX =
+  /!\[([^\]]*)\]\(((?:https:\/\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)[^)\s]+)\)/g;
+const CHATGPT_IMAGE_TOKEN_REGEX = /\[\[CHATGPT_IMAGE\|([^\]]+)\]\]/g;
 const LINK_OR_INLINE_REGEX = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^)\s]+\))/g;
 
 function splitCodeBlocks(raw: string): BlockSegment[] {
@@ -50,25 +54,73 @@ function splitCodeBlocks(raw: string): BlockSegment[] {
   return segments;
 }
 
+interface PendingImageMeta {
+  fileId?: string;
+  width?: string;
+  height?: string;
+  shareUrl?: string;
+  title?: string;
+}
+
+function parsePendingImageMeta(rawParams: string): PendingImageMeta {
+  const meta: PendingImageMeta = {};
+  for (const part of rawParams.split('|')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const k = part.slice(0, eq).trim();
+    const v = part.slice(eq + 1).trim();
+    if (k === 'fileId') meta.fileId = v;
+    else if (k === 'width') meta.width = v;
+    else if (k === 'height') meta.height = v;
+    else if (k === 'shareUrl') meta.shareUrl = v;
+    else if (k === 'title') meta.title = v;
+  }
+  return meta;
+}
+
 function splitTextAndImages(
   text: string
-): Array<{ type: 'text' | 'image'; content: string; alt?: string; url?: string }> {
-  const result: Array<{ type: 'text' | 'image'; content: string; alt?: string; url?: string }> = [];
+): Array<{
+  type: 'text' | 'image' | 'pending_image';
+  content: string;
+  alt?: string;
+  url?: string;
+  pendingMeta?: PendingImageMeta;
+}> {
+  const result: Array<{
+    type: 'text' | 'image' | 'pending_image';
+    content: string;
+    alt?: string;
+    url?: string;
+    pendingMeta?: PendingImageMeta;
+  }> = [];
+
+  const combinedRegex = new RegExp(
+    `${IMAGE_MARKDOWN_REGEX.source}|${CHATGPT_IMAGE_TOKEN_REGEX.source}`,
+    'g'
+  );
   let lastIndex = 0;
   let match: RegExpExecArray | null;
-  IMAGE_MARKDOWN_REGEX.lastIndex = 0;
 
-  while ((match = IMAGE_MARKDOWN_REGEX.exec(text)) !== null) {
+  while ((match = combinedRegex.exec(text)) !== null) {
     if (match.index > lastIndex) {
       result.push({ type: 'text', content: text.slice(lastIndex, match.index) });
     }
-    result.push({
-      type: 'image',
-      content: match[0],
-      alt: match[1] || 'Generated Image',
-      url: match[2],
-    });
-    lastIndex = IMAGE_MARKDOWN_REGEX.lastIndex;
+    if (match[2]) {
+      result.push({
+        type: 'image',
+        content: match[0],
+        alt: match[1] || 'Generated Image',
+        url: match[2],
+      });
+    } else if (match[3]) {
+      result.push({
+        type: 'pending_image',
+        content: match[0],
+        pendingMeta: parsePendingImageMeta(match[3]),
+      });
+    }
+    lastIndex = combinedRegex.lastIndex;
   }
 
   if (lastIndex < text.length) {
@@ -135,6 +187,82 @@ function highlightText(text: string, query?: string): React.ReactNode {
     ) : (
       <React.Fragment key={i}>{piece}</React.Fragment>
     )
+  );
+}
+
+function PendingChatGptImageCard({
+  meta,
+  onAttachFile,
+}: {
+  meta: PendingImageMeta;
+  onAttachFile?: (file: File) => void;
+}) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <div className="my-2 rounded-xl border border-cyan-500/35 bg-gradient-to-br from-cyan-950/25 via-[#070D1B] to-violet-950/25 p-4 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/15 text-cyan-300">
+            <ImageIcon className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-white">
+              {meta.title || 'ChatGPT Generated Image'}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {meta.width && meta.height ? `${meta.width} × ${meta.height} px • ` : ''}
+              {meta.fileId ? `Asset ${meta.fileId.slice(0, 16)}…` : 'Generated inside ChatGPT'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onAttachFile && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onAttachFile(file);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/45 bg-violet-600/20 px-3 py-1.5 text-xs font-medium text-violet-200 hover:bg-violet-600/35 transition-colors"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Attach Image Here</span>
+              </button>
+            </>
+          )}
+
+          {meta.shareUrl && meta.shareUrl.startsWith('https://') && (
+            <a
+              href={meta.shareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition-colors"
+            >
+              <span>View Image on ChatGPT</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+        </div>
+      </div>
+
+      <p className="text-[11px] leading-relaxed text-slate-400">
+        ChatGPT protects generated image files behind a dynamic client session token so they are not exposed as static URLs in shared HTML.
+        {onAttachFile
+          ? ' Click "Attach Image Here" to upload the saved image so judges see it directly inside this app.'
+          : ' Judges can click "View Image on ChatGPT" to inspect the rendered image.'}
+      </p>
+    </div>
   );
 }
 
@@ -274,6 +402,7 @@ interface MessageRendererProps {
   collapsible?: boolean;
   collapseThreshold?: number;
   highlightQuery?: string;
+  onAttachImageFile?: (file: File) => void;
 }
 
 export function MessageRenderer({
@@ -281,6 +410,7 @@ export function MessageRenderer({
   collapsible = true,
   collapseThreshold = 900,
   highlightQuery,
+  onAttachImageFile,
 }: MessageRendererProps) {
   const isLong = collapsible && content.length > collapseThreshold;
   const [expanded, setExpanded] = useState(!isLong);
@@ -319,6 +449,12 @@ export function MessageRenderer({
             {splitTextAndImages(seg.content).map((chunk, cIdx) =>
               chunk.type === 'image' && chunk.url ? (
                 <ImageBlock key={cIdx} url={chunk.url} alt={chunk.alt || 'Generated Image'} />
+              ) : chunk.type === 'pending_image' && chunk.pendingMeta ? (
+                <PendingChatGptImageCard
+                  key={cIdx}
+                  meta={chunk.pendingMeta}
+                  onAttachFile={onAttachImageFile}
+                />
               ) : (
                 <div key={cIdx} className="space-y-1.5 whitespace-pre-wrap">
                   {chunk.content.split('\n').map((line, lineIdx) => {

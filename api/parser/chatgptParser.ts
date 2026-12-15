@@ -510,7 +510,10 @@ function cleanOctaneMarkdown(raw: string): string {
 /**
  * Strategy 0: Parse OpenAI Octane SSR JSON payload ({"label":"Conversation","rows":[...]}).
  */
-function tryParseOctaneConversation($: cheerio.CheerioAPI): {
+function tryParseOctaneConversation(
+  $: cheerio.CheerioAPI,
+  canonicalUrl = ''
+): {
   title?: string;
   messages: ExtractedMessage[];
   warnings: string[];
@@ -590,6 +593,38 @@ function tryParseOctaneConversation($: cheerio.CheerioAPI): {
 
       // Collect any generated or attached images for this turn
       const foundImages = new Map<string, string>();
+      const pendingImagePlaceholders: string[] = [];
+
+      if (Array.isArray(frame.publicGeneratedImages)) {
+        for (const rawGen of frame.publicGeneratedImages) {
+          if (!rawGen || typeof rawGen !== 'object') continue;
+          const gen = rawGen as Record<string, unknown>;
+          const directUrl = resolveImageUrl(
+            gen.url || gen.src || gen.imageUrl || gen.image_url
+          );
+          const title = typeof gen.title === 'string' && gen.title.trim()
+            ? gen.title.trim()
+            : 'ChatGPT Generated Image';
+          if (directUrl) {
+            foundImages.set(directUrl, title);
+          } else {
+            const fileObj = (gen.file && typeof gen.file === 'object'
+              ? gen.file
+              : {}) as Record<string, unknown>;
+            const fileId = typeof fileObj.fileId === 'string' ? fileObj.fileId : '';
+            const shareId = typeof fileObj.publicShareId === 'string' ? fileObj.publicShareId : '';
+            const width = typeof gen.width === 'number' ? gen.width : '';
+            const height = typeof gen.height === 'number' ? gen.height : '';
+            const shareUrl =
+              canonicalUrl || (shareId ? `https://chatgpt.com/share/${shareId}` : '');
+            const safeTitle = title.replace(/[|\[\]\r\n]/g, ' ').trim();
+            pendingImagePlaceholders.push(
+              `[[CHATGPT_IMAGE|fileId=${fileId}|width=${width}|height=${height}|shareUrl=${shareUrl}|title=${safeTitle}]]`
+            );
+          }
+        }
+      }
+
       collectImagesFromStructure(frame, foundImages);
       collectImagesFromStructure(source, foundImages);
       const rowId = typeof row.key === 'string' ? row.key : typeof frame.id === 'string' ? frame.id : '';
@@ -616,6 +651,14 @@ function tryParseOctaneConversation($: cheerio.CheerioAPI): {
         if (imageMdLines.length > 0) {
           text = text ? `${text}\n\n${imageMdLines.join('\n\n')}` : imageMdLines.join('\n\n');
         }
+      }
+
+      if (pendingImagePlaceholders.length > 0) {
+        const placeholderBlock = pendingImagePlaceholders.join('\n\n');
+        text = text ? `${text}\n\n${placeholderBlock}` : placeholderBlock;
+        warnings.push(
+          'This conversation includes a ChatGPT-generated image whose direct CDN URL is protected behind ChatGPT client hydration. You can attach the image directly in Preview or view it via the original share link.'
+        );
       }
 
       if (!text) continue;
@@ -931,7 +974,7 @@ export function parseChatGptShareHtml(
     .trim();
 
   // Strategy 0: OpenAI Octane SSR rows payload
-  const octane = tryParseOctaneConversation($);
+  const octane = tryParseOctaneConversation($, canonicalUrl);
   if (octane && octane.messages.length > 0) {
     const promptCount = octane.messages.filter((m) => m.role === 'user').length;
     const outputCount = octane.messages.filter((m) => m.role === 'assistant').length;

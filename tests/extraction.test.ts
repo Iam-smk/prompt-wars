@@ -227,6 +227,54 @@ describe('ChatGPT HTML Extraction Parser', () => {
     expect(res.messages[3].content).toContain('![Cyberpunk arena v2](https://chatgpt.com/backend-api/estuary/content?id=file_000000009999)');
   });
 
+  it('captures publicGeneratedImages metadata turns without direct CDN URLs', () => {
+    const octanePublicGen = {
+      label: 'Conversation',
+      rows: [
+        {
+          key: 'u1',
+          frame: { role: 'user', text: 'Create forest image' },
+        },
+        {
+          key: 'a1',
+          frame: {
+            role: 'assistant',
+            publicGeneratedImages: [
+              {
+                width: 1672,
+                height: 941,
+                title: '',
+                file: {
+                  fileId: 'file_00000000cb848210ae3ee3300ebd58b4',
+                  publicShareId: '6b20c86a-f33c-83ee-8e0c-3638b707a409',
+                },
+              },
+            ],
+          },
+        },
+        {
+          key: 'a2',
+          frame: { role: 'assistant' },
+          source: {
+            markdown: 'A green forest with a flowing river.',
+          },
+        },
+      ],
+    };
+    const html = `<html><head><title>Create forest image</title></head><body><script type="application/json">${JSON.stringify(octanePublicGen)}</script></body></html>`;
+    const res = parseChatGptShareHtml(
+      html,
+      'https://chatgpt.com/share/6b20c86a-f33c-83ee-8e0c-3638b707a409',
+      200
+    );
+    expect(res.ok).toBe(true);
+    expect(res.promptCount).toBe(1);
+    expect(res.outputCount).toBe(2);
+    expect(res.messages[1].content).toContain('[[CHATGPT_IMAGE|fileId=file_00000000cb848210ae3ee3300ebd58b4');
+    expect(res.messages[1].content).toContain('width=1672|height=941');
+    expect(res.warnings.length).toBeGreaterThan(0);
+  });
+
   it('extracts code blocks cleanly in DOM fallback mode without executing HTML', () => {
     const html = `
       <html>

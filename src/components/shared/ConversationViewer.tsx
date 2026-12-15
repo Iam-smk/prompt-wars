@@ -25,6 +25,7 @@ interface ConversationViewerProps {
   searchQuery?: string;
   allowRoleEdit?: boolean;
   onToggleRole?: (sequenceNumber: number, nextRole: ExtractedRole) => void;
+  onAttachImageFile?: (sequenceNumber: number, file: File) => void;
   layoutMode?: 'stacked' | 'side-by-side';
 }
 
@@ -70,6 +71,7 @@ export function ConversationViewer({
   searchQuery = '',
   allowRoleEdit = false,
   onToggleRole,
+  onAttachImageFile,
   layoutMode = 'stacked',
 }: ConversationViewerProps) {
   const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -212,6 +214,7 @@ export function ConversationViewer({
                       msg={pair.output}
                       allowRoleEdit={allowRoleEdit}
                       onToggleRole={onToggleRole}
+                      onAttachImageFile={onAttachImageFile}
                       searchQuery={searchQuery}
                     />
                   ) : (
@@ -231,6 +234,7 @@ export function ConversationViewer({
                 msg={msg}
                 allowRoleEdit={allowRoleEdit}
                 onToggleRole={onToggleRole}
+                onAttachImageFile={onAttachImageFile}
                 searchQuery={searchQuery}
               />
             ))}
@@ -245,11 +249,13 @@ function MessageCard({
   msg,
   allowRoleEdit,
   onToggleRole,
+  onAttachImageFile,
   searchQuery,
 }: {
   msg: ExtractedMessage & { roleNumber: number };
   allowRoleEdit: boolean;
   onToggleRole?: (sequenceNumber: number, nextRole: ExtractedRole) => void;
+  onAttachImageFile?: (sequenceNumber: number, file: File) => void;
   searchQuery: string;
 }) {
   const isPrompt = msg.role === 'user';
@@ -306,7 +312,15 @@ function MessageCard({
         </div>
       </div>
 
-      <MessageRenderer content={msg.content} highlightQuery={searchQuery} />
+      <MessageRenderer
+        content={msg.content}
+        highlightQuery={searchQuery}
+        onAttachImageFile={
+          onAttachImageFile && !isPrompt
+            ? (file) => onAttachImageFile(msg.sequenceNumber, file)
+            : undefined
+        }
+      />
     </div>
   );
 }
