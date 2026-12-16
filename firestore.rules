@@ -48,11 +48,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/rounds/$(roundId)).data.submissionOpen == true;
     }
 
-    function roundResultsVisibleToTeams(roundId) {
-      return exists(/databases/$(database)/documents/rounds/$(roundId)) &&
-        get(/databases/$(database)/documents/rounds/$(roundId)).data.resultsVisibility in ['team_only', 'public'];
-    }
-
     function contestPublicLeaderboard() {
       return exists(/databases/$(database)/documents/contests/default) &&
         get(/databases/$(database)/documents/contests/default).data.publicLeaderboardEnabled == true;
@@ -189,20 +184,9 @@ service cloud.firestore {
       }
     }
 
-    // Evaluations: admin-only write; teams can read ONLY finalized + released evaluations
+    // Evaluations: strictly admin-only (hidden from team accounts)
     match /evaluations/{evaluationId} {
-      allow get: if isAdmin() || (
-        resource != null &&
-        isTeamMember(resource.data.teamId) &&
-        resource.data.evaluationStatus == 'finalized' &&
-        (resource.data.releasedToTeam == true || roundResultsVisibleToTeams(resource.data.roundId))
-      );
-      allow list: if isAdmin() || (
-        isTeamMember(resource.data.teamId) &&
-        resource.data.evaluationStatus == 'finalized' &&
-        (resource.data.releasedToTeam == true || roundResultsVisibleToTeams(resource.data.roundId))
-      );
-      allow write: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
     // Published Leaderboard snapshots: admin writes when publishing results

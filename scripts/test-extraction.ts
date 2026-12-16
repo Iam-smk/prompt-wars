@@ -77,6 +77,9 @@ async function main() {
               const src = (row.source || {}) as Record<string, unknown>;
               const dil = (src.dil || {}) as Record<string, unknown>;
               console.log(`Row ${idx}: role=${frame.role} frameKeys=[${Object.keys(frame).join(',')}] srcKeys=[${Object.keys(src).join(',')}] markdownLen=${String(src.markdown || '').length} dilKeys=[${Object.keys(dil).join(',')}]`);
+              if (frame.publicGeneratedImages) {
+                console.log(`  frame.publicGeneratedImages:`, JSON.stringify(frame.publicGeneratedImages, null, 2));
+              }
               if (dil && Object.keys(dil).length > 0) {
                 console.log(`  dil.fallbackMarkdown len=${String(dil.fallbackMarkdown || '').length}:`, String(dil.fallbackMarkdown || '').slice(0, 400));
               }

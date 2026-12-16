@@ -77,7 +77,7 @@ export function PublicLeaderboardPage() {
                 Standings Are Currently Hidden
               </h2>
               <p className="max-w-md mx-auto text-sm text-slate-400">
-                Competition judges have not published the public leaderboard yet. Teams can check individual released round marks inside their portal.
+                Competition judges have not published the public leaderboard yet.
               </p>
             </CardContent>
           </Card>

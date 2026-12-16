@@ -5,7 +5,6 @@ import { PublicLeaderboardPage } from '@/pages/public/PublicLeaderboardPage';
 import { TeamDashboardPage } from '@/pages/team/TeamDashboardPage';
 import { SubmitConversationsPage } from '@/pages/team/SubmitConversationsPage';
 import { MySubmissionsPage } from '@/pages/team/MySubmissionsPage';
-import { MyResultsPage } from '@/pages/team/MyResultsPage';
 import { TeamProfilePage } from '@/pages/team/TeamProfilePage';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
 import { TeamManagementPage } from '@/pages/admin/TeamManagementPage';
@@ -47,14 +46,6 @@ export function AppRoutes() {
         element={
           <ProtectedRoute requiredRole="team">
             <MySubmissionsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/team/results"
-        element={
-          <ProtectedRoute requiredRole="team">
-            <MyResultsPage />
           </ProtectedRoute>
         }
       />

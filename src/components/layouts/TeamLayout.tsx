@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Award,
   FileCheck2,
   LayoutDashboard,
   LogOut,
@@ -20,7 +19,6 @@ const NAV_ITEMS = [
   { to: '/team', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/team/submit', label: 'Submit Conversations', icon: Send },
   { to: '/team/submissions', label: 'My Submissions', icon: FileCheck2 },
-  { to: '/team/results', label: 'Results', icon: Award },
   { to: '/team/profile', label: 'Profile', icon: UserCircle2 },
 ];
 

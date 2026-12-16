@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  Award,
   Bot,
   CheckCircle2,
   Clock,
+  FileCheck2,
   FileCode2,
   Layers,
   MessageSquare,
@@ -21,8 +21,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { RoundStatusBadge, SubmissionStatusBadge } from '@/components/shared/StatusBadge';
 import { fetchAllRounds } from '@/services/roundService';
 import { fetchTeamSubmissions } from '@/services/submissionService';
-import { fetchTeamReleasedEvaluations } from '@/services/evaluationService';
-import type { EvaluationRecord, RoundRecord, SubmissionRecord } from '@/types';
+import type { RoundRecord, SubmissionRecord } from '@/types';
 import { formatDateTime } from '@/utils/formatters';
 
 export function TeamDashboardPage() {
@@ -30,7 +29,6 @@ export function TeamDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [rounds, setRounds] = useState<RoundRecord[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
-  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>([]);
 
   useEffect(() => {
     async function load() {
@@ -39,14 +37,12 @@ export function TeamDashboardPage() {
         return;
       }
       try {
-        const [rData, sData, eData] = await Promise.all([
+        const [rData, sData] = await Promise.all([
           fetchAllRounds().catch(() => []),
           fetchTeamSubmissions(team.teamId).catch(() => []),
-          fetchTeamReleasedEvaluations(team.teamId).catch(() => []),
         ]);
         setRounds(rData);
         setSubmissions(sData);
-        setEvaluations(eData);
       } finally {
         setLoading(false);
       }
@@ -66,7 +62,9 @@ export function TeamDashboardPage() {
   const totalConversations = submissions.reduce((s, x) => s + x.conversationCount, 0);
   const totalPrompts = submissions.reduce((s, x) => s + x.promptCount, 0);
   const totalOutputs = submissions.reduce((s, x) => s + x.outputCount, 0);
-  const totalReleasedMarks = evaluations.reduce((s, e) => s + e.totalScore, 0);
+  const submittedRoundsCount = submissions.filter(
+    (s) => s.status === 'submitted' || s.status === 'evaluated'
+  ).length;
 
   return (
     <TeamLayout>
@@ -101,10 +99,10 @@ export function TeamDashboardPage() {
                   <span>Submit Conversations</span>
                 </Button>
               </Link>
-              <Link to="/team/results">
+              <Link to="/team/submissions">
                 <Button variant="outline" size="lg">
-                  <Award className="h-4 w-4" />
-                  <span>View Marks</span>
+                  <FileCheck2 className="h-4 w-4" />
+                  <span>My Submissions</span>
                 </Button>
               </Link>
             </div>
@@ -174,16 +172,15 @@ export function TeamDashboardPage() {
             <Card>
               <CardContent className="pt-5">
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>Released Total Marks</span>
-                  <Award className="h-4 w-4 text-amber-400" />
+                  <span>Completed Rounds</span>
+                  <FileCheck2 className="h-4 w-4 text-amber-400" />
                 </div>
                 <p className="mt-2 font-display text-3xl font-bold text-white">
-                  {evaluations.length > 0 ? totalReleasedMarks : '—'}
+                  {submittedRoundsCount}
+                  <span className="text-lg font-normal text-slate-500"> / {rounds.length}</span>
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {evaluations.length > 0
-                    ? `${evaluations.length} round(s) released`
-                    : 'Judging in progress / hidden'}
+                  Locked round submissions
                 </p>
               </CardContent>
             </Card>
@@ -214,12 +211,12 @@ export function TeamDashboardPage() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {rounds.map((round) => {
                   const sub = submissions.find((s) => s.roundId === round.roundId);
-                  const ev = evaluations.find((e) => e.roundId === round.roundId);
+                  const isLockedForTeam =
+                    sub?.status === 'submitted' || sub?.status === 'evaluated';
                   const canSubmit =
                     round.status === 'open' &&
                     round.submissionOpen &&
-                    sub?.status !== 'submitted' &&
-                    sub?.status !== 'evaluated';
+                    !isLockedForTeam;
 
                   return (
                     <div
@@ -252,19 +249,15 @@ export function TeamDashboardPage() {
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-400">Judging</span>
+                            <span className="text-slate-400">Submission</span>
                             <span className="text-slate-200">
-                              {ev ? (
-                                <span className="text-emerald-400 font-mono font-semibold">
-                                  {ev.totalScore} / {ev.maxTotalScore}
-                                </span>
-                              ) : sub?.status === 'evaluated' ? (
-                                <span className="text-amber-300 inline-flex items-center gap-1">
-                                  <CheckCircle2 className="h-3 w-3" /> Evaluated (Hidden)
+                              {isLockedForTeam ? (
+                                <span className="text-emerald-400 inline-flex items-center gap-1">
+                                  <CheckCircle2 className="h-3 w-3" /> Locked for Review
                                 </span>
                               ) : (
                                 <span className="text-slate-400 inline-flex items-center gap-1">
-                                  <Clock className="h-3 w-3" /> Pending
+                                  <Clock className="h-3 w-3" /> Not Finalized
                                 </span>
                               )}
                             </span>
