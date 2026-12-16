@@ -195,6 +195,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Sanitized JSON API snapshot (teamName, participants, score, winner, runner only)
+    match /publicApi/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Duplicate URL hash registry (stores count only, no team identifiers)
     match /urlRegistry/{urlHash} {
       allow get: if isSignedIn();

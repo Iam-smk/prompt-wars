@@ -37,6 +37,8 @@ export function LandingLoginPage() {
   const [teamName, setTeamName] = useState('');
   const [collegeName, setCollegeName] = useState('');
   const [captainName, setCaptainName] = useState('');
+  const [participant2, setParticipant2] = useState('');
+  const [participant3, setParticipant3] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
@@ -91,6 +93,11 @@ export function LandingLoginPage() {
         teamName,
         collegeName,
         captainName,
+        participants: {
+          participant1: captainName,
+          participant2,
+          participant3,
+        },
       });
       await refreshProfile();
       showToast('Team registered!', {
@@ -302,11 +309,26 @@ export function LandingLoginPage() {
                     onChange={(e) => setCollegeName(e.target.value)}
                   />
                   <Input
-                    label="Team Captain"
+                    label="Participant 1 (Captain)"
                     required
                     placeholder="Full name"
                     value={captainName}
                     onChange={(e) => setCaptainName(e.target.value)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Participant 2 (Optional)"
+                    placeholder="Member 2 name"
+                    value={participant2}
+                    onChange={(e) => setParticipant2(e.target.value)}
+                  />
+                  <Input
+                    label="Participant 3 (Optional)"
+                    placeholder="Member 3 name"
+                    value={participant3}
+                    onChange={(e) => setParticipant3(e.target.value)}
                   />
                 </div>
 

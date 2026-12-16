@@ -15,6 +15,12 @@ export interface UserProfile {
 
 export type TeamStatus = 'active' | 'disabled';
 
+export interface TeamParticipants {
+  participant1: string;
+  participant2: string;
+  participant3: string;
+}
+
 export interface TeamRecord {
   teamId: string;
   teamName: string;
@@ -22,6 +28,7 @@ export interface TeamRecord {
   collegeName: string;
   captainUserId: string;
   captainEmail: string;
+  participants?: TeamParticipants;
   status: TeamStatus;
   createdAt?: string;
   updatedAt?: string;
@@ -150,7 +157,25 @@ export interface ContestSettings {
   tagline: string;
   publicLeaderboardEnabled: boolean;
   allowSelfRegistration: boolean;
+  winnerTeamId?: string | null;
+  runnerTeamId?: string | null;
   updatedAt?: string;
+}
+
+export interface PublicApiTeamEntry {
+  teamId: string;
+  teamName: string;
+  participants: TeamParticipants;
+  score: number;
+  isWinner: boolean;
+  isRunner: boolean;
+}
+
+export interface PublicApiResultsPayload {
+  updatedAt: string;
+  winner: PublicApiTeamEntry | null;
+  runner: PublicApiTeamEntry | null;
+  teams: PublicApiTeamEntry[];
 }
 
 export interface AuditLogRecord {

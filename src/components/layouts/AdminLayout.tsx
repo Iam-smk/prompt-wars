@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
+  Award,
   ClipboardCheck,
   Download,
   FileText,
@@ -28,6 +29,7 @@ const ADMIN_NAV = [
   { to: '/admin/submissions', label: 'Submissions', icon: FileText },
   { to: '/admin/viewer', label: 'Conversation Viewer', icon: MessageSquareCode },
   { to: '/admin/evaluate', label: 'Evaluation / Marking', icon: ClipboardCheck },
+  { to: '/admin/scores', label: 'All Members Score', icon: Award },
   { to: '/admin/leaderboard', label: 'Leaderboard', icon: Trophy },
   { to: '/admin/reports', label: 'Reports & Export', icon: Download },
   { to: '/admin/settings', label: 'Admin Settings', icon: Settings },

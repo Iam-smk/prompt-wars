@@ -4,65 +4,74 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 function localApiPlugin(): Plugin {
+  const mountEndpoint = (
+    server: import('vite').ViteDevServer,
+    route: string,
+    modulePath: string
+  ) => {
+    server.middlewares.use(route, async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        const rawBody = Buffer.concat(chunks).toString('utf8');
+        let parsedBody: unknown = {};
+        if (rawBody) {
+          try {
+            parsedBody = JSON.parse(rawBody);
+          } catch {
+            parsedBody = {};
+          }
+        }
+
+        const mod = await server.ssrLoadModule(modulePath);
+        const handler = mod.default;
+
+        const mockReq = Object.assign(req, {
+          body: parsedBody,
+          query: {},
+          cookies: {},
+        });
+
+        const mockRes = Object.assign(res, {
+          status(code: number) {
+            res.statusCode = code;
+            return mockRes;
+          },
+          json(data: unknown) {
+            if (!res.getHeader('Content-Type')) {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            }
+            res.end(JSON.stringify(data));
+            return mockRes;
+          },
+          send(body: unknown) {
+            res.end(typeof body === 'string' ? body : JSON.stringify(body));
+            return mockRes;
+          },
+        });
+
+        await handler(mockReq, mockRes);
+      } catch (err) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            ok: false,
+            errorCode: 'NETWORK_ERROR',
+            errorMessage: err instanceof Error ? err.message : 'Internal API dev middleware error',
+          })
+        );
+      }
+    });
+  };
+
   return {
     name: 'prompt-wars-local-api',
     configureServer(server) {
-      server.middlewares.use('/api/extract-chatgpt', async (req: IncomingMessage, res: ServerResponse) => {
-        try {
-          const chunks: Buffer[] = [];
-          for await (const chunk of req) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-          }
-          const rawBody = Buffer.concat(chunks).toString('utf8');
-          let parsedBody: unknown = {};
-          if (rawBody) {
-            try {
-              parsedBody = JSON.parse(rawBody);
-            } catch {
-              parsedBody = {};
-            }
-          }
-
-          const mod = await server.ssrLoadModule('/api/extract-chatgpt.ts');
-          const handler = mod.default;
-
-          const mockReq = Object.assign(req, {
-            body: parsedBody,
-            query: {},
-            cookies: {},
-          });
-
-          const mockRes = Object.assign(res, {
-            status(code: number) {
-              res.statusCode = code;
-              return mockRes;
-            },
-            json(data: unknown) {
-              if (!res.getHeader('Content-Type')) {
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              }
-              res.end(JSON.stringify(data));
-              return mockRes;
-            },
-            send(body: unknown) {
-              res.end(typeof body === 'string' ? body : JSON.stringify(body));
-              return mockRes;
-            },
-          });
-
-          await handler(mockReq, mockRes);
-        } catch (err) {
-          res.statusCode = 500;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(
-            JSON.stringify({
-              ok: false,
-              errorCode: 'NETWORK_ERROR',
-              errorMessage: err instanceof Error ? err.message : 'Internal API dev middleware error',
-            })
-          );
-        }
-      });
+      mountEndpoint(server, '/api/extract-chatgpt', '/api/extract-chatgpt.ts');
+      mountEndpoint(server, '/api/results', '/api/results.ts');
     },
   };
 }

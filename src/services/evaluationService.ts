@@ -14,6 +14,8 @@ import type {
   EvaluationRecord,
   EvaluationStatus,
   LeaderboardEntry,
+  PublicApiResultsPayload,
+  PublicApiTeamEntry,
   RoundRecord,
   TeamRecord,
 } from '@/types';
@@ -240,4 +242,57 @@ export async function fetchPublishedLeaderboard(): Promise<LeaderboardEntry[]> {
     };
   });
   return rows.sort((a, b) => a.rank - b.rank || b.totalScore - a.totalScore);
+}
+
+/**
+ * Publishes the sanitized JSON API snapshot (publicApi/results) containing
+ * all teams' teamName, participants (participant1, participant2, participant3),
+ * total score, and host-selected winner (1st) and runner (2nd).
+ */
+export async function syncPublicApiResults(params: {
+  teams: TeamRecord[];
+  evaluations: EvaluationRecord[];
+  winnerTeamId: string | null;
+  runnerTeamId: string | null;
+}): Promise<PublicApiResultsPayload> {
+  const { teams, evaluations, winnerTeamId, runnerTeamId } = params;
+
+  const entries: PublicApiTeamEntry[] = teams.map((team) => {
+    const teamEvals = evaluations.filter((e) => e.teamId === team.teamId);
+    const totalScore = teamEvals.reduce((sum, e) => sum + Number(e.totalScore || 0), 0);
+    const p = team.participants;
+
+    return {
+      teamId: team.teamId,
+      teamName: team.teamName,
+      participants: {
+        participant1: p?.participant1 || '',
+        participant2: p?.participant2 || '',
+        participant3: p?.participant3 || '',
+      },
+      score: totalScore,
+      isWinner: Boolean(winnerTeamId && winnerTeamId === team.teamId),
+      isRunner: Boolean(runnerTeamId && runnerTeamId === team.teamId),
+    };
+  });
+
+  entries.sort((a, b) => {
+    if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
+    if (a.isRunner !== b.isRunner) return a.isRunner ? -1 : 1;
+    return b.score - a.score || a.teamName.localeCompare(b.teamName);
+  });
+
+  const winner = entries.find((e) => e.isWinner) || null;
+  const runner = entries.find((e) => e.isRunner) || null;
+  const updatedAt = new Date().toISOString();
+
+  const payload: PublicApiResultsPayload = {
+    updatedAt,
+    winner,
+    runner,
+    teams: entries,
+  };
+
+  await setDoc(doc(db, 'publicApi', 'results'), payload);
+  return payload;
 }

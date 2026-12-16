@@ -8,6 +8,8 @@ const DEFAULT_SETTINGS: ContestSettings = {
   tagline: 'Intercollegiate AI Prompt Engineering Arena',
   publicLeaderboardEnabled: false,
   allowSelfRegistration: true,
+  winnerTeamId: null,
+  runnerTeamId: null,
 };
 
 export async function fetchContestSettings(): Promise<ContestSettings> {
@@ -20,6 +22,8 @@ export async function fetchContestSettings(): Promise<ContestSettings> {
       tagline: d.tagline || DEFAULT_SETTINGS.tagline,
       publicLeaderboardEnabled: Boolean(d.publicLeaderboardEnabled),
       allowSelfRegistration: d.allowSelfRegistration !== false,
+      winnerTeamId: typeof d.winnerTeamId === 'string' ? d.winnerTeamId : null,
+      runnerTeamId: typeof d.runnerTeamId === 'string' ? d.runnerTeamId : null,
       updatedAt: tsToIso(d.updatedAt) || undefined,
     };
   } catch {

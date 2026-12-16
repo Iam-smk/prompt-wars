@@ -14,6 +14,11 @@ export function TeamProfilePage() {
   const { showToast } = useToast();
   const [teamName, setTeamName] = useState(team?.teamName || '');
   const [collegeName, setCollegeName] = useState(team?.collegeName || '');
+  const [participant1, setParticipant1] = useState(
+    team?.participants?.participant1 || profile?.displayName || ''
+  );
+  const [participant2, setParticipant2] = useState(team?.participants?.participant2 || '');
+  const [participant3, setParticipant3] = useState(team?.participants?.participant3 || '');
   const [saving, setSaving] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -24,6 +29,11 @@ export function TeamProfilePage() {
       await updateTeamRecord(team.teamId, {
         teamName: teamName.trim(),
         collegeName: collegeName.trim(),
+        participants: {
+          participant1: participant1.trim(),
+          participant2: participant2.trim(),
+          participant3: participant3.trim(),
+        },
       });
       await refreshProfile();
       showToast('Team profile updated', { variant: 'success' });
@@ -76,6 +86,26 @@ export function TeamProfilePage() {
                 onChange={(e) => setCollegeName(e.target.value)}
                 required
               />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input
+                  label="Participant 1"
+                  value={participant1}
+                  onChange={(e) => setParticipant1(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Participant 2"
+                  placeholder="Optional"
+                  value={participant2}
+                  onChange={(e) => setParticipant2(e.target.value)}
+                />
+                <Input
+                  label="Participant 3"
+                  placeholder="Optional"
+                  value={participant3}
+                  onChange={(e) => setParticipant3(e.target.value)}
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <Input
                   label="Captain Email"

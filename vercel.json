@@ -6,6 +6,9 @@
   "functions": {
     "api/extract-chatgpt.ts": {
       "maxDuration": 15
+    },
+    "api/results.ts": {
+      "maxDuration": 15
     }
   },
   "rewrites": [

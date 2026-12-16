@@ -12,6 +12,7 @@ import { RoundManagementPage } from '@/pages/admin/RoundManagementPage';
 import { SubmissionManagementPage } from '@/pages/admin/SubmissionManagementPage';
 import { TeamConversationViewerPage } from '@/pages/admin/TeamConversationViewerPage';
 import { EvaluationPage } from '@/pages/admin/EvaluationPage';
+import { AllMembersScorePage } from '@/pages/admin/AllMembersScorePage';
 import { AdminLeaderboardPage } from '@/pages/admin/AdminLeaderboardPage';
 import { ReportsExportPage } from '@/pages/admin/ReportsExportPage';
 import { AdminSettingsPage } from '@/pages/admin/AdminSettingsPage';
@@ -104,6 +105,14 @@ export function AppRoutes() {
         element={
           <ProtectedRoute requiredRole="admin">
             <EvaluationPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/scores"
+        element={
+          <ProtectedRoute requiredRole="admin">
+            <AllMembersScorePage />
           </ProtectedRoute>
         }
       />

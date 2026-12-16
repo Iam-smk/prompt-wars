@@ -12,7 +12,7 @@ import {
   collection,
 } from 'firebase/firestore';
 import { auth, db, getSecondaryAuth } from './config';
-import type { TeamRecord, UserProfile } from '@/types';
+import type { TeamParticipants, TeamRecord, UserProfile } from '@/types';
 import { generateTeamCode } from '@/utils/formatters';
 
 export async function loginWithEmail(email: string, password: string) {
@@ -34,6 +34,7 @@ export async function registerTeamAccount(params: {
   teamName: string;
   collegeName: string;
   captainName: string;
+  participants?: Partial<TeamParticipants>;
 }): Promise<{ user: UserProfile; team: TeamRecord }> {
   const cred = await createUserWithEmailAndPassword(
     auth,
@@ -46,6 +47,11 @@ export async function registerTeamAccount(params: {
   const teamRef = doc(collection(db, 'teams'));
   const teamId = teamRef.id;
   const teamCode = generateTeamCode(params.teamName);
+  const participants: TeamParticipants = {
+    participant1: (params.participants?.participant1 || params.captainName).trim(),
+    participant2: (params.participants?.participant2 || '').trim(),
+    participant3: (params.participants?.participant3 || '').trim(),
+  };
 
   const teamData = {
     teamId,
@@ -54,6 +60,7 @@ export async function registerTeamAccount(params: {
     collegeName: params.collegeName.trim(),
     captainUserId: uid,
     captainEmail: params.email.trim(),
+    participants,
     status: 'active' as const,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -90,6 +97,7 @@ export async function registerTeamAccount(params: {
       collegeName: teamData.collegeName,
       captainUserId: uid,
       captainEmail: teamData.captainEmail,
+      participants,
       status: 'active',
     },
   };
@@ -106,6 +114,7 @@ export async function adminProvisionTeamAccount(params: {
   collegeName: string;
   captainName: string;
   teamCode?: string;
+  participants?: Partial<TeamParticipants>;
 }): Promise<TeamRecord> {
   const secondaryAuth = getSecondaryAuth();
   const cred = await createUserWithEmailAndPassword(
@@ -120,6 +129,11 @@ export async function adminProvisionTeamAccount(params: {
   const teamRef = doc(collection(db, 'teams'));
   const teamId = teamRef.id;
   const teamCode = params.teamCode?.trim() || generateTeamCode(params.teamName);
+  const participants: TeamParticipants = {
+    participant1: (params.participants?.participant1 || params.captainName).trim(),
+    participant2: (params.participants?.participant2 || '').trim(),
+    participant3: (params.participants?.participant3 || '').trim(),
+  };
 
   await setDoc(doc(db, 'users', uid), {
     uid,
@@ -139,6 +153,7 @@ export async function adminProvisionTeamAccount(params: {
     collegeName: params.collegeName.trim(),
     captainUserId: uid,
     captainEmail: params.email.trim(),
+    participants,
     status: 'active',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -151,6 +166,7 @@ export async function adminProvisionTeamAccount(params: {
     collegeName: params.collegeName.trim(),
     captainUserId: uid,
     captainEmail: params.email.trim(),
+    participants,
     status: 'active',
   };
 }
