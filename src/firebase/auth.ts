@@ -12,7 +12,7 @@ import {
   collection,
 } from 'firebase/firestore';
 import { auth, db, getSecondaryAuth } from './config';
-import type { TeamParticipants, TeamRecord, UserProfile } from '@/types';
+import type { ParticipantDetail, TeamParticipants, TeamRecord, UserProfile } from '@/types';
 import { generateTeamCode } from '@/utils/formatters';
 
 export async function loginWithEmail(email: string, password: string) {
@@ -114,19 +114,34 @@ export async function adminProvisionTeamAccount(params: {
   collegeName: string;
   captainName: string;
   teamCode?: string;
+  customTeamId?: string;
+  programme?: string;
   participants?: Partial<TeamParticipants>;
+  participantDetails?: ParticipantDetail[];
 }): Promise<TeamRecord> {
-  const secondaryAuth = getSecondaryAuth();
-  const cred = await createUserWithEmailAndPassword(
-    secondaryAuth,
-    params.email.trim(),
-    params.password
-  );
-  const uid = cred.user.uid;
-  await updateProfile(cred.user, { displayName: params.captainName.trim() });
-  await firebaseSignOut(secondaryAuth);
+  const customId = params.customTeamId?.trim();
+  if (customId) {
+    const existingSnap = await getDoc(doc(db, 'teams', customId));
+    if (existingSnap.exists()) {
+      throw new Error(`Team ID "${customId}" already exists in Firestore.`);
+    }
+  }
 
-  const teamRef = doc(collection(db, 'teams'));
+  const secondaryAuth = getSecondaryAuth();
+  let uid = '';
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      params.email.trim(),
+      params.password
+    );
+    uid = cred.user.uid;
+    await updateProfile(cred.user, { displayName: params.captainName.trim() });
+  } finally {
+    await firebaseSignOut(secondaryAuth).catch(() => undefined);
+  }
+
+  const teamRef = customId ? doc(db, 'teams', customId) : doc(collection(db, 'teams'));
   const teamId = teamRef.id;
   const teamCode = params.teamCode?.trim() || generateTeamCode(params.teamName);
   const participants: TeamParticipants = {
@@ -146,7 +161,7 @@ export async function adminProvisionTeamAccount(params: {
     updatedAt: serverTimestamp(),
   });
 
-  await setDoc(teamRef, {
+  const teamPayload: Record<string, unknown> = {
     teamId,
     teamName: params.teamName.trim(),
     teamCode,
@@ -157,16 +172,27 @@ export async function adminProvisionTeamAccount(params: {
     status: 'active',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
+
+  if (params.programme?.trim()) {
+    teamPayload.programme = params.programme.trim();
+  }
+  if (params.participantDetails && params.participantDetails.length > 0) {
+    teamPayload.participantDetails = params.participantDetails;
+  }
+
+  await setDoc(teamRef, teamPayload);
 
   return {
     teamId,
     teamName: params.teamName.trim(),
     teamCode,
     collegeName: params.collegeName.trim(),
+    programme: params.programme?.trim(),
     captainUserId: uid,
     captainEmail: params.email.trim(),
     participants,
+    participantDetails: params.participantDetails,
     status: 'active',
   };
 }

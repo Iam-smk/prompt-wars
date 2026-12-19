@@ -21,14 +21,23 @@ export interface TeamParticipants {
   participant3: string;
 }
 
+export interface ParticipantDetail {
+  participantId?: string;
+  name: string;
+  mobile?: string;
+  individualProgramme?: string;
+}
+
 export interface TeamRecord {
   teamId: string;
   teamName: string;
   teamCode: string;
   collegeName: string;
+  programme?: string;
   captainUserId: string;
   captainEmail: string;
   participants?: TeamParticipants;
+  participantDetails?: ParticipantDetail[];
   status: TeamStatus;
   createdAt?: string;
   updatedAt?: string;
