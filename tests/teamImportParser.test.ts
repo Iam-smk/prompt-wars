@@ -42,6 +42,7 @@ describe('Team JSON Import Parser', () => {
 
     const result = parseTeamImportJson(sample);
     expect(result.ok).toBe(true);
+    expect(result.eventId).toBe('digital-detectives');
     expect(result.eventName).toBe('TREASURE HUNT');
     expect(result.teams).toHaveLength(1);
     expect(result.teams[0]).toMatchObject({

@@ -17,6 +17,9 @@ export function AdminSettingsPage() {
   const { showToast } = useToast();
 
   const [settings, setSettings] = useState<ContestSettings>({
+    eventId: 'prompt-wars',
+    eventName: 'PROMPT WARS',
+    organizer: 'DEXUS',
     title: 'PROMPT WARS',
     tagline: 'Intercollegiate AI Prompt Engineering Arena',
     publicLeaderboardEnabled: false,
@@ -86,7 +89,22 @@ export function AdminSettingsPage() {
             <CardContent>
               <form onSubmit={handleSave} className="space-y-4">
                 <Input
-                  label="Event Title"
+                  label="Event ID (for Results JSON API)"
+                  value={settings.eventId || ''}
+                  onChange={(e) => setSettings((s) => ({ ...s, eventId: e.target.value }))}
+                />
+                <Input
+                  label="Event Name (for Results JSON API)"
+                  value={settings.eventName || ''}
+                  onChange={(e) => setSettings((s) => ({ ...s, eventName: e.target.value }))}
+                />
+                <Input
+                  label="Organizer"
+                  value={settings.organizer || ''}
+                  onChange={(e) => setSettings((s) => ({ ...s, organizer: e.target.value }))}
+                />
+                <Input
+                  label="Portal Title"
                   value={settings.title}
                   onChange={(e) => setSettings((s) => ({ ...s, title: e.target.value }))}
                 />

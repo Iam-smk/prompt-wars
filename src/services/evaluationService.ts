@@ -14,11 +14,13 @@ import type {
   EvaluationRecord,
   EvaluationStatus,
   LeaderboardEntry,
+  PublicApiMemberEntry,
   PublicApiResultsPayload,
   PublicApiTeamEntry,
   RoundRecord,
   TeamRecord,
 } from '@/types';
+import { findLotIdentity } from '@/data/lotIdentities';
 import { tsToIso } from './firestoreHelpers';
 
 export function makeEvaluationId(teamId: string, roundId: string): string {
@@ -244,52 +246,170 @@ export async function fetchPublishedLeaderboard(): Promise<LeaderboardEntry[]> {
   return rows.sort((a, b) => a.rank - b.rank || b.totalScore - a.totalScore);
 }
 
+function toTeamKey(team: TeamRecord): string {
+  if (team.logoId && team.logoId.trim()) return team.logoId.trim().toLowerCase();
+  const lot = findLotIdentity(team.teamName);
+  if (lot) return lot.id;
+  return (
+    team.teamName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || team.teamId.toLowerCase()
+  );
+}
+
+function buildPublicApiMembers(team: TeamRecord): PublicApiMemberEntry[] {
+  if (team.participantDetails && team.participantDetails.length > 0) {
+    return team.participantDetails.map((d, idx) => ({
+      name: d.name,
+      email: idx === 0 ? team.captainEmail || null : null,
+      programme: d.individualProgramme || team.programme || null,
+      role: null,
+    }));
+  }
+
+  const fallbackNames = [
+    team.participants?.participant1,
+    team.participants?.participant2,
+    team.participants?.participant3,
+  ]
+    .map((n) => (n || '').trim())
+    .filter(Boolean);
+
+  return fallbackNames.map((name, idx) => ({
+    name,
+    email: idx === 0 ? team.captainEmail || null : null,
+    programme: team.programme || null,
+    role: null,
+  }));
+}
+
 /**
- * Publishes the sanitized JSON API snapshot (publicApi/results) containing
- * all teams' teamName, participants (participant1, participant2, participant3),
- * total score, and host-selected winner (1st) and runner (2nd).
+ * Publishes the canonical JSON API snapshot (publicApi/results) matching
+ * the external main app consumption schema.
  */
 export async function syncPublicApiResults(params: {
   teams: TeamRecord[];
   evaluations: EvaluationRecord[];
   winnerTeamId: string | null;
   runnerTeamId: string | null;
+  eventId?: string;
+  eventName?: string;
+  organizer?: string;
+  confirmedAt?: string | null;
 }): Promise<PublicApiResultsPayload> {
   const { teams, evaluations, winnerTeamId, runnerTeamId } = params;
+  const exportedAt = new Date().toISOString();
+  const hasWinnerOrRunner = Boolean(winnerTeamId || runnerTeamId);
+  const confirmedAt = hasWinnerOrRunner
+    ? params.confirmedAt || exportedAt
+    : null;
 
-  const entries: PublicApiTeamEntry[] = teams.map((team) => {
+  const teamMaxTotals = teams.map((team) =>
+    evaluations
+      .filter((e) => e.teamId === team.teamId)
+      .reduce((sum, e) => sum + Number(e.maxTotalScore || 0), 0)
+  );
+  const competitionMaxScore = Math.max(100, ...teamMaxTotals);
+
+  const rankedItems = teams.map((team) => {
     const teamEvals = evaluations.filter((e) => e.teamId === team.teamId);
-    const totalScore = teamEvals.reduce((sum, e) => sum + Number(e.totalScore || 0), 0);
-    const p = team.participants;
+    const judgeScore = teamEvals.reduce((sum, e) => sum + Number(e.totalScore || 0), 0);
 
-    return {
-      teamId: team.teamId,
+    const roundScores: Record<string, number> = {};
+    const criteriaScores: Record<string, number> = {};
+    for (const ev of teamEvals) {
+      if (ev.roundId) {
+        roundScores[ev.roundId] = Number(ev.totalScore || 0);
+      }
+      for (const [k, v] of Object.entries(ev.criteriaScores || {})) {
+        criteriaScores[k] = Number(criteriaScores[k] || 0) + Number(v || 0);
+      }
+    }
+
+    const timestamps = teamEvals
+      .map((e) => e.evaluatedAt || e.updatedAt || null)
+      .filter((t): t is string => Boolean(t))
+      .sort()
+      .reverse();
+    const completionTimestamp = timestamps[0] || null;
+
+    const hasFinalized = teamEvals.some((e) => e.evaluationStatus === 'finalized');
+    const scoringStatus: 'completed' | 'in_progress' | 'pending' = hasFinalized
+      ? 'completed'
+      : teamEvals.length > 0
+      ? 'in_progress'
+      : 'pending';
+
+    const isWinner = Boolean(winnerTeamId && winnerTeamId === team.teamId);
+    const isRunner = Boolean(runnerTeamId && runnerTeamId === team.teamId);
+    const prizePosition: 'first' | 'second' | null = isWinner
+      ? 'first'
+      : isRunner
+      ? 'second'
+      : null;
+    const overallPoints = isWinner ? 20 : isRunner ? 10 : 0;
+    const department =
+      team.programme || team.participantDetails?.[0]?.individualProgramme || '';
+
+    const entry: PublicApiTeamEntry = {
       teamName: team.teamName,
-      participants: {
-        participant1: p?.participant1 || '',
-        participant2: p?.participant2 || '',
-        participant3: p?.participant3 || '',
+      teamKey: toTeamKey(team),
+      registration: {
+        collegeName: team.collegeName || '',
+        department,
+        registrationStatus: team.status === 'disabled' ? 'disabled' : 'registered',
       },
-      score: totalScore,
-      isWinner: Boolean(winnerTeamId && winnerTeamId === team.teamId),
-      isRunner: Boolean(runnerTeamId && runnerTeamId === team.teamId),
+      members: buildPublicApiMembers(team),
+      judging: {
+        judgeScore,
+        maximumJudgeScore: competitionMaxScore,
+        rank: 0,
+        scoringStatus,
+        detailsAvailable: teamEvals.length > 0,
+        roundScores,
+        criteriaScores,
+        completionTimestamp,
+      },
+      award: {
+        prizePosition,
+        overallPoints,
+        winnerConfirmed: isWinner || isRunner,
+        confirmedAt: isWinner || isRunner ? confirmedAt : null,
+      },
     };
+
+    return { isWinner, isRunner, judgeScore, teamName: team.teamName, entry };
   });
 
-  entries.sort((a, b) => {
+  rankedItems.sort((a, b) => {
     if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
     if (a.isRunner !== b.isRunner) return a.isRunner ? -1 : 1;
-    return b.score - a.score || a.teamName.localeCompare(b.teamName);
+    return b.judgeScore - a.judgeScore || a.teamName.localeCompare(b.teamName);
   });
 
-  const winner = entries.find((e) => e.isWinner) || null;
-  const runner = entries.find((e) => e.isRunner) || null;
-  const updatedAt = new Date().toISOString();
+  const entries = rankedItems.map((item, idx) => {
+    item.entry.judging.rank = idx + 1;
+    return item.entry;
+  });
 
   const payload: PublicApiResultsPayload = {
-    updatedAt,
-    winner,
-    runner,
+    schemaVersion: 1,
+    eventId: (params.eventId || 'prompt-wars').trim() || 'prompt-wars',
+    eventName: (params.eventName || 'PROMPT WARS').trim() || 'PROMPT WARS',
+    organizer: (params.organizer || 'DEXUS').trim() || 'DEXUS',
+    resultStatus: hasWinnerOrRunner ? 'confirmed' : 'pending',
+    exportedAt,
+    competition: {
+      totalTeams: entries.length,
+      maximumJudgeScore: competitionMaxScore,
+      prizes: {
+        first: 20,
+        second: 10,
+        others: 0,
+      },
+    },
     teams: entries,
   };
 

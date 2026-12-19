@@ -17,6 +17,7 @@ export interface TeamImportParseResult {
   ok: boolean;
   eventId?: string;
   eventName?: string;
+  organizer?: string;
   teams: ParsedImportTeam[];
   errors: string[];
 }
@@ -56,13 +57,15 @@ export function parseTeamImportJson(rawText: string): TeamImportParseResult {
   let rawTeams: unknown[] = [];
   let eventId: string | undefined;
   let eventName: string | undefined;
+  let organizer: string | undefined;
 
   if (Array.isArray(parsed)) {
     rawTeams = parsed;
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;
-    if (typeof obj.eventId === 'string') eventId = obj.eventId;
-    if (typeof obj.eventName === 'string') eventName = obj.eventName;
+    if (typeof obj.eventId === 'string' && obj.eventId.trim()) eventId = obj.eventId.trim();
+    if (typeof obj.eventName === 'string' && obj.eventName.trim()) eventName = obj.eventName.trim();
+    if (typeof obj.organizer === 'string' && obj.organizer.trim()) organizer = obj.organizer.trim();
     if (Array.isArray(obj.teams)) {
       rawTeams = obj.teams;
     } else {
@@ -181,6 +184,7 @@ export function parseTeamImportJson(rawText: string): TeamImportParseResult {
     ok: teams.length > 0 && errors.length === 0,
     eventId,
     eventName,
+    organizer,
     teams,
     errors,
   };

@@ -48,6 +48,10 @@ export function AllMembersScorePage() {
   const [evaluations, setEvaluations] = useState<EvaluationRecord[]>([]);
   const [winnerTeamId, setWinnerTeamId] = useState<string | null>(null);
   const [runnerTeamId, setRunnerTeamId] = useState<string | null>(null);
+  const [winnerConfirmedAt, setWinnerConfirmedAt] = useState<string | null>(null);
+  const [eventId, setEventId] = useState('prompt-wars');
+  const [eventName, setEventName] = useState('PROMPT WARS');
+  const [organizer, setOrganizer] = useState('DEXUS');
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 200);
@@ -72,6 +76,10 @@ export function AllMembersScorePage() {
       setEvaluations(eList);
       setWinnerTeamId(settings.winnerTeamId || null);
       setRunnerTeamId(settings.runnerTeamId || null);
+      setWinnerConfirmedAt(settings.winnerConfirmedAt || null);
+      setEventId(settings.eventId || 'prompt-wars');
+      setEventName(settings.eventName || settings.title || 'PROMPT WARS');
+      setOrganizer(settings.organizer || 'DEXUS');
     } finally {
       setLoading(false);
     }
@@ -134,19 +142,36 @@ export function AllMembersScorePage() {
   const persistStandingsAndSync = async (
     nextWinnerId: string | null,
     nextRunnerId: string | null,
-    auditDetails?: string
+    auditDetails?: string,
+    confirmedAtOverride?: string | null
   ) => {
     setSyncing(true);
     try {
+      const nextConfirmedAt =
+        nextWinnerId || nextRunnerId
+          ? confirmedAtOverride !== undefined
+            ? confirmedAtOverride
+            : winnerConfirmedAt || new Date().toISOString()
+          : null;
+      setWinnerConfirmedAt(nextConfirmedAt);
+
       await updateContestSettings({
+        eventId: eventId.trim() || 'prompt-wars',
+        eventName: eventName.trim() || 'PROMPT WARS',
+        organizer: organizer.trim() || 'DEXUS',
         winnerTeamId: nextWinnerId,
         runnerTeamId: nextRunnerId,
+        winnerConfirmedAt: nextConfirmedAt,
       });
       const payload = await syncPublicApiResults({
         teams,
         evaluations,
         winnerTeamId: nextWinnerId,
         runnerTeamId: nextRunnerId,
+        eventId: eventId.trim() || 'prompt-wars',
+        eventName: eventName.trim() || 'PROMPT WARS',
+        organizer: organizer.trim() || 'DEXUS',
+        confirmedAt: nextConfirmedAt,
       });
       setJsonPreview(payload);
 
@@ -174,6 +199,7 @@ export function AllMembersScorePage() {
   const handleSetWinner = async (team: TeamRecord) => {
     const nextWinner = winnerTeamId === team.teamId ? null : team.teamId;
     const nextRunner = runnerTeamId === team.teamId ? null : runnerTeamId;
+    const nowIso = nextWinner || nextRunner ? new Date().toISOString() : null;
     setWinnerTeamId(nextWinner);
     setRunnerTeamId(nextRunner);
     await persistStandingsAndSync(
@@ -181,13 +207,15 @@ export function AllMembersScorePage() {
       nextRunner,
       nextWinner
         ? `Selected ${team.teamName} as 1st Place (Winner)`
-        : `Cleared 1st Place (Winner) from ${team.teamName}`
+        : `Cleared 1st Place (Winner) from ${team.teamName}`,
+      nowIso
     );
   };
 
   const handleSetRunner = async (team: TeamRecord) => {
     const nextRunner = runnerTeamId === team.teamId ? null : team.teamId;
     const nextWinner = winnerTeamId === team.teamId ? null : winnerTeamId;
+    const nowIso = nextWinner || nextRunner ? new Date().toISOString() : null;
     setWinnerTeamId(nextWinner);
     setRunnerTeamId(nextRunner);
     await persistStandingsAndSync(
@@ -195,7 +223,8 @@ export function AllMembersScorePage() {
       nextRunner,
       nextRunner
         ? `Selected ${team.teamName} as 2nd Place (Runner)`
-        : `Cleared 2nd Place (Runner) from ${team.teamName}`
+        : `Cleared 2nd Place (Runner) from ${team.teamName}`,
+      nowIso
     );
   };
 
@@ -213,6 +242,10 @@ export function AllMembersScorePage() {
         evaluations,
         winnerTeamId,
         runnerTeamId,
+        eventId: eventId.trim() || 'prompt-wars',
+        eventName: eventName.trim() || 'PROMPT WARS',
+        organizer: organizer.trim() || 'DEXUS',
+        confirmedAt: winnerConfirmedAt,
       });
       setJsonPreview(payload);
       setJsonModalOpen(true);
@@ -355,29 +388,70 @@ export function AllMembersScorePage() {
           </Card>
         </div>
 
-        {/* JSON API Endpoint Strip */}
+        {/* JSON API Endpoint & Event Metadata Strip */}
         <Card className="border-violet-500/30">
-          <CardContent className="pt-4 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">
-                Public Results JSON API Endpoint
-              </p>
-              <p className="mt-1 font-mono text-xs text-cyan-300 truncate">{apiUrl}</p>
+          <CardContent className="pt-4 pb-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                  Public Results JSON API Endpoint
+                </p>
+                <p className="mt-1 font-mono text-xs text-cyan-300 truncate">{apiUrl}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button size="sm" variant="outline" onClick={handleCopyApiUrl}>
+                  {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedUrl ? 'Copied URL' : 'Copy URL'}</span>
+                </Button>
+                <a
+                  href="/api/results"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
+                >
+                  <span>Open JSON</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Button size="sm" variant="outline" onClick={handleCopyApiUrl}>
-                {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copiedUrl ? 'Copied URL' : 'Copy URL'}</span>
-              </Button>
-              <a
-                href="/api/results"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
-              >
-                <span>Open JSON</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-800/80 pt-3">
+              <div>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                  Event ID
+                </label>
+                <input
+                  type="text"
+                  value={eventId}
+                  onChange={(e) => setEventId(e.target.value)}
+                  placeholder="prompt-wars"
+                  className="w-full rounded-lg border border-slate-800 bg-[#070B16] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                  Event Name
+                </label>
+                <input
+                  type="text"
+                  value={eventName}
+                  onChange={(e) => setEventName(e.target.value)}
+                  placeholder="PROMPT WARS"
+                  className="w-full rounded-lg border border-slate-800 bg-[#070B16] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                  Organizer
+                </label>
+                <input
+                  type="text"
+                  value={organizer}
+                  onChange={(e) => setOrganizer(e.target.value)}
+                  placeholder="DEXUS"
+                  className="w-full rounded-lg border border-slate-800 bg-[#070B16] px-2.5 py-1.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
+                />
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -526,40 +600,7 @@ export function AllMembersScorePage() {
           maxWidth="max-w-2xl"
         >
           <pre className="max-h-[60vh] overflow-auto rounded-xl border border-slate-800 bg-[#050811] p-4 font-mono text-xs text-cyan-200">
-            {JSON.stringify(
-              jsonPreview
-                ? {
-                    ok: true,
-                    updatedAt: jsonPreview.updatedAt,
-                    winner: jsonPreview.winner
-                      ? {
-                          teamId: jsonPreview.winner.teamId,
-                          teamName: jsonPreview.winner.teamName,
-                          participants: jsonPreview.winner.participants,
-                          score: jsonPreview.winner.score,
-                        }
-                      : null,
-                    runner: jsonPreview.runner
-                      ? {
-                          teamId: jsonPreview.runner.teamId,
-                          teamName: jsonPreview.runner.teamName,
-                          participants: jsonPreview.runner.participants,
-                          score: jsonPreview.runner.score,
-                        }
-                      : null,
-                    teams: jsonPreview.teams.map((t) => ({
-                      teamId: t.teamId,
-                      teamName: t.teamName,
-                      participants: t.participants,
-                      score: t.score,
-                      winner: t.isWinner,
-                      runner: t.isRunner,
-                    })),
-                  }
-                : {},
-              null,
-              2
-            )}
+            {JSON.stringify(jsonPreview || {}, null, 2)}
           </pre>
         </Modal>
       </div>

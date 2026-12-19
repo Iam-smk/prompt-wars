@@ -163,28 +163,69 @@ export interface LeaderboardEntry {
 }
 
 export interface ContestSettings {
+  eventId?: string;
+  eventName?: string;
+  organizer?: string;
   title: string;
   tagline: string;
   publicLeaderboardEnabled: boolean;
   allowSelfRegistration: boolean;
   winnerTeamId?: string | null;
   runnerTeamId?: string | null;
+  winnerConfirmedAt?: string | null;
   updatedAt?: string;
 }
 
+export interface PublicApiMemberEntry {
+  name: string;
+  email: string | null;
+  programme: string | null;
+  role: string | null;
+}
+
 export interface PublicApiTeamEntry {
-  teamId: string;
   teamName: string;
-  participants: TeamParticipants;
-  score: number;
-  isWinner: boolean;
-  isRunner: boolean;
+  teamKey: string;
+  registration: {
+    collegeName: string;
+    department: string;
+    registrationStatus: 'registered' | 'disabled';
+  };
+  members: PublicApiMemberEntry[];
+  judging: {
+    judgeScore: number;
+    maximumJudgeScore: number;
+    rank: number;
+    scoringStatus: 'completed' | 'in_progress' | 'pending';
+    detailsAvailable: boolean;
+    roundScores?: Record<string, number>;
+    criteriaScores?: Record<string, number>;
+    completionTimestamp: string | null;
+  };
+  award: {
+    prizePosition: 'first' | 'second' | null;
+    overallPoints: number;
+    winnerConfirmed: boolean;
+    confirmedAt: string | null;
+  };
 }
 
 export interface PublicApiResultsPayload {
-  updatedAt: string;
-  winner: PublicApiTeamEntry | null;
-  runner: PublicApiTeamEntry | null;
+  schemaVersion: 1;
+  eventId: string;
+  eventName: string;
+  organizer: string;
+  resultStatus: 'confirmed' | 'pending';
+  exportedAt: string;
+  competition: {
+    totalTeams: number;
+    maximumJudgeScore: number;
+    prizes: {
+      first: number;
+      second: number;
+      others: number;
+    };
+  };
   teams: PublicApiTeamEntry[];
 }
 

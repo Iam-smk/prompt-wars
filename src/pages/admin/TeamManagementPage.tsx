@@ -25,6 +25,7 @@ import { TeamStatusBadge } from '@/components/shared/StatusBadge';
 import { TeamLogo } from '@/components/shared/TeamLogo';
 import { LOT_IDENTITIES } from '@/data/lotIdentities';
 import { adminProvisionTeamAccount } from '@/firebase/auth';
+import { updateContestSettings } from '@/services/contestService';
 import {
   deleteTeamAndData,
   fetchAllTeams,
@@ -301,6 +302,13 @@ export function TeamManagementPage() {
 
     setImporting(true);
     setImportOutcomes(null);
+    if (parsedImport.eventId || parsedImport.eventName || parsedImport.organizer) {
+      await updateContestSettings({
+        ...(parsedImport.eventId ? { eventId: parsedImport.eventId } : {}),
+        ...(parsedImport.eventName ? { eventName: parsedImport.eventName } : {}),
+        ...(parsedImport.organizer ? { organizer: parsedImport.organizer } : {}),
+      }).catch(() => undefined);
+    }
     const outcomes: ImportOutcomeRow[] = [];
 
     for (let i = 0; i < parsedImport.teams.length; i += 1) {
@@ -701,6 +709,9 @@ export function TeamManagementPage() {
                     </Badge>
                     {parsedImport.eventName && (
                       <Badge variant="violet">{parsedImport.eventName}</Badge>
+                    )}
+                    {parsedImport.eventId && (
+                      <Badge variant="cyan">ID: {parsedImport.eventId}</Badge>
                     )}
                   </div>
                 </div>
