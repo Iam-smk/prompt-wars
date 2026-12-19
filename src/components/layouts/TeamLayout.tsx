@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Logo } from '@/components/shared/Logo';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { cn } from '@/utils/cn';
 
 const NAV_ITEMS = [
@@ -48,16 +49,23 @@ export function TeamLayout({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Team Card */}
-        <div className="mt-4 rounded-xl border border-violet-500/25 bg-violet-500/10 p-3">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-violet-300">
-            Team Arena Pass
-          </p>
-          <p className="mt-1 font-display text-sm font-semibold text-white truncate">
-            {team?.teamName || profile?.displayName || 'Participant'}
-          </p>
-          <p className="mt-0.5 font-mono text-[11px] text-cyan-300 truncate">
-            {team?.teamCode || team?.teamId || 'No Team Linked'}
-          </p>
+        <div className="mt-4 rounded-xl border border-violet-500/25 bg-violet-500/10 p-3 flex items-center gap-3">
+          <TeamLogo
+            teamName={team?.teamName}
+            logoId={team?.logoId}
+            size={42}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-mono uppercase tracking-widest text-violet-300">
+              Team Arena Pass
+            </p>
+            <p className="mt-0.5 font-display text-sm font-semibold text-white truncate">
+              {team?.teamName || profile?.displayName || 'Participant'}
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-cyan-300 truncate">
+              {team?.teamCode || team?.teamId || 'No Team Linked'}
+            </p>
+          </div>
         </div>
 
         {/* Nav Links */}

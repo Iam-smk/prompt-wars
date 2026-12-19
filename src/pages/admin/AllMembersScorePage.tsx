@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllTeams } from '@/services/teamService';
 import { fetchAllRounds } from '@/services/roundService';
 import {
@@ -272,9 +273,19 @@ export function AllMembersScorePage() {
                 </div>
                 {winnerRow ? (
                   <>
-                    <p className="font-display text-xl font-bold text-white">
-                      {winnerRow.team.teamName}
-                    </p>
+                    <div className="flex items-center gap-3">
+                      <TeamLogo
+                        teamName={winnerRow.team.teamName}
+                        logoId={winnerRow.team.logoId}
+                        size={42}
+                        animate
+                      />
+                      <div className="min-w-0">
+                        <p className="font-display text-xl font-bold text-white">
+                          {winnerRow.team.teamName}
+                        </p>
+                      </div>
+                    </div>
                     <p className="text-xs text-slate-300">
                       {[winnerRow.p1, winnerRow.p2, winnerRow.p3]
                         .filter(Boolean)
@@ -307,9 +318,19 @@ export function AllMembersScorePage() {
                 </div>
                 {runnerRow ? (
                   <>
-                    <p className="font-display text-xl font-bold text-white">
-                      {runnerRow.team.teamName}
-                    </p>
+                    <div className="flex items-center gap-3">
+                      <TeamLogo
+                        teamName={runnerRow.team.teamName}
+                        logoId={runnerRow.team.logoId}
+                        size={42}
+                        animate
+                      />
+                      <div className="min-w-0">
+                        <p className="font-display text-xl font-bold text-white">
+                          {runnerRow.team.teamName}
+                        </p>
+                      </div>
+                    </div>
                     <p className="text-xs text-slate-300">
                       {[runnerRow.p1, runnerRow.p2, runnerRow.p3]
                         .filter(Boolean)
@@ -424,14 +445,23 @@ export function AllMembersScorePage() {
                         }
                       >
                         <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-white">{row.team.teamName}</span>
-                            {row.isWinner && <Badge variant="warning">1st Winner</Badge>}
-                            {row.isRunner && <Badge variant="cyan">2nd Runner</Badge>}
+                          <div className="flex items-center gap-3">
+                            <TeamLogo
+                              teamName={row.team.teamName}
+                              logoId={row.team.logoId}
+                              size={34}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-white">{row.team.teamName}</span>
+                                {row.isWinner && <Badge variant="warning">1st Winner</Badge>}
+                                {row.isRunner && <Badge variant="cyan">2nd Runner</Badge>}
+                              </div>
+                              <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                                {row.team.teamCode} • {row.team.collegeName}
+                              </p>
+                            </div>
                           </div>
-                          <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                            {row.team.teamCode} • {row.team.collegeName}
-                          </p>
                         </td>
                         <td className="px-4 py-3.5 text-slate-200">{row.p1 || '—'}</td>
                         <td className="px-4 py-3.5 text-slate-300">{row.p2 || '—'}</td>

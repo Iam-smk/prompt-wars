@@ -14,6 +14,7 @@ import {
 import { auth, db, getSecondaryAuth } from './config';
 import type { ParticipantDetail, TeamParticipants, TeamRecord, UserProfile } from '@/types';
 import { generateTeamCode } from '@/utils/formatters';
+import { findLotIdentity } from '@/data/lotIdentities';
 
 export async function loginWithEmail(email: string, password: string) {
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -47,6 +48,7 @@ export async function registerTeamAccount(params: {
   const teamRef = doc(collection(db, 'teams'));
   const teamId = teamRef.id;
   const teamCode = generateTeamCode(params.teamName);
+  const logoId = findLotIdentity(params.teamName)?.id || '';
   const participants: TeamParticipants = {
     participant1: (params.participants?.participant1 || params.captainName).trim(),
     participant2: (params.participants?.participant2 || '').trim(),
@@ -58,6 +60,7 @@ export async function registerTeamAccount(params: {
     teamName: params.teamName.trim(),
     teamCode,
     collegeName: params.collegeName.trim(),
+    logoId,
     captainUserId: uid,
     captainEmail: params.email.trim(),
     participants,
@@ -116,6 +119,7 @@ export async function adminProvisionTeamAccount(params: {
   teamCode?: string;
   customTeamId?: string;
   programme?: string;
+  logoId?: string;
   participants?: Partial<TeamParticipants>;
   participantDetails?: ParticipantDetail[];
 }): Promise<TeamRecord> {
@@ -144,6 +148,8 @@ export async function adminProvisionTeamAccount(params: {
   const teamRef = customId ? doc(db, 'teams', customId) : doc(collection(db, 'teams'));
   const teamId = teamRef.id;
   const teamCode = params.teamCode?.trim() || generateTeamCode(params.teamName);
+  const logoId =
+    params.logoId?.trim() || findLotIdentity(params.teamName)?.id || '';
   const participants: TeamParticipants = {
     participant1: (params.participants?.participant1 || params.captainName).trim(),
     participant2: (params.participants?.participant2 || '').trim(),
@@ -166,6 +172,7 @@ export async function adminProvisionTeamAccount(params: {
     teamName: params.teamName.trim(),
     teamCode,
     collegeName: params.collegeName.trim(),
+    logoId,
     captainUserId: uid,
     captainEmail: params.email.trim(),
     participants,
@@ -189,6 +196,7 @@ export async function adminProvisionTeamAccount(params: {
     teamCode,
     collegeName: params.collegeName.trim(),
     programme: params.programme?.trim(),
+    logoId: logoId || undefined,
     captainUserId: uid,
     captainEmail: params.email.trim(),
     participants,

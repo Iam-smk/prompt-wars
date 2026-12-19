@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SubmissionStatusBadge } from '@/components/shared/StatusBadge';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllTeams } from '@/services/teamService';
 import { fetchAllRounds, seedInitialRounds } from '@/services/roundService';
 import { fetchAllSubmissions, reopenSubmissionByAdmin } from '@/services/submissionService';
@@ -424,8 +425,17 @@ export function AdminDashboardPage() {
                         {row.team.teamCode}
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-white">{row.team.teamName}</p>
-                        <p className="text-[11px] text-slate-500">{row.team.collegeName}</p>
+                        <div className="flex items-center gap-3">
+                          <TeamLogo
+                            teamName={row.team.teamName}
+                            logoId={row.team.logoId}
+                            size={32}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-white">{row.team.teamName}</p>
+                            <p className="text-[11px] text-slate-500">{row.team.collegeName}</p>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-slate-300">
                         {row.round?.name || row.submission?.roundName || '—'}

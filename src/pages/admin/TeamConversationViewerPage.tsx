@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ConversationViewer } from '@/components/shared/ConversationViewer';
 import { SubmissionStatusBadge } from '@/components/shared/StatusBadge';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllTeams } from '@/services/teamService';
 import { fetchAllRounds } from '@/services/roundService';
 import {
@@ -158,16 +159,26 @@ export function TeamConversationViewerPage() {
     <AdminLayout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <Badge variant="violet" className="mb-2">
-              <MessageSquareCode className="h-3 w-3" /> Team-Wise Conversation Inspector
-            </Badge>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
-              {selectedTeam ? `TEAM: ${selectedTeam.teamName}` : 'Conversation Viewer'}
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              {selectedRound ? `Round: ${selectedRound.name}` : 'Select a team and round to inspect all prompts & outputs.'}
-            </p>
+          <div className="flex items-center gap-4">
+            {selectedTeam && (
+              <TeamLogo
+                teamName={selectedTeam.teamName}
+                logoId={selectedTeam.logoId}
+                size={52}
+                animate
+              />
+            )}
+            <div>
+              <Badge variant="violet" className="mb-2">
+                <MessageSquareCode className="h-3 w-3" /> Team-Wise Conversation Inspector
+              </Badge>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                {selectedTeam ? `TEAM: ${selectedTeam.teamName}` : 'Conversation Viewer'}
+              </h1>
+              <p className="mt-1 text-sm text-slate-400">
+                {selectedRound ? `Round: ${selectedRound.name}` : 'Select a team and round to inspect all prompts & outputs.'}
+              </p>
+            </div>
           </div>
 
           {submission && (

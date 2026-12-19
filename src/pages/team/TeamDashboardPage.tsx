@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { RoundStatusBadge, SubmissionStatusBadge } from '@/components/shared/StatusBadge';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllRounds } from '@/services/roundService';
 import { fetchTeamSubmissions } from '@/services/submissionService';
 import type { RoundRecord, SubmissionRecord } from '@/types';
@@ -72,24 +73,32 @@ export function TeamDashboardPage() {
         {/* Header Banner */}
         <div className="rounded-3xl border border-violet-500/25 bg-gradient-to-br from-violet-950/40 via-[#0C1222] to-cyan-950/25 p-6 sm:p-8 shadow-glow">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <Badge variant="violet">
-                  <Sparkles className="h-3 w-3" /> Team Dashboard
-                </Badge>
-                <span className="font-mono text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-full px-2.5 py-0.5">
-                  ID: {team?.teamCode || team?.teamId || '—'}
-                </span>
+            <div className="flex items-center gap-4">
+              <TeamLogo
+                teamName={team?.teamName}
+                logoId={team?.logoId}
+                size={76}
+                animate
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <Badge variant="violet">
+                    <Sparkles className="h-3 w-3" /> Team Dashboard
+                  </Badge>
+                  <span className="font-mono text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-full px-2.5 py-0.5">
+                    ID: {team?.teamCode || team?.teamId || '—'}
+                  </span>
+                </div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                  {team?.teamName || 'Team Workspace'}
+                </h1>
+                <p className="mt-1 text-sm text-slate-400">
+                  {team?.collegeName || 'Registered Competitor'} • Current Round:{' '}
+                  <span className="text-slate-200 font-medium">
+                    {activeRound?.name || 'Awaiting Round Open'}
+                  </span>
+                </p>
               </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                {team?.teamName || 'Team Workspace'}
-              </h1>
-              <p className="mt-1 text-sm text-slate-400">
-                {team?.collegeName || 'Registered Competitor'} • Current Round:{' '}
-                <span className="text-slate-200 font-medium">
-                  {activeRound?.name || 'Awaiting Round Open'}
-                </span>
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">

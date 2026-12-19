@@ -6,6 +6,7 @@ import { fetchPublishedLeaderboard } from '@/services/evaluationService';
 import { fetchAllRounds } from '@/services/roundService';
 import type { ContestSettings, LeaderboardEntry, RoundRecord } from '@/types';
 import { Logo } from '@/components/shared/Logo';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -116,8 +117,13 @@ export function PublicLeaderboardPage() {
                         )}
                       </td>
                       <td className="px-5 py-4">
-                        <p className="font-semibold text-white">{entry.teamName}</p>
-                        <p className="text-xs text-slate-400">{entry.collegeName}</p>
+                        <div className="flex items-center gap-3">
+                          <TeamLogo teamName={entry.teamName} size={34} />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-white">{entry.teamName}</p>
+                            <p className="text-xs text-slate-400">{entry.collegeName}</p>
+                          </div>
+                        </div>
                       </td>
                       {rounds.map((r) => (
                         <td key={r.roundId} className="px-5 py-4 text-right font-mono text-slate-300">

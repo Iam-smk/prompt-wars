@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, UserCircle2 } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { TeamLayout } from '@/components/layouts/TeamLayout';
@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { TeamStatusBadge } from '@/components/shared/StatusBadge';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { updateTeamRecord } from '@/services/teamService';
 
 export function TeamProfilePage() {
@@ -61,8 +62,8 @@ export function TeamProfilePage() {
 
         <Card>
           <CardHeader className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <UserCircle2 className="h-6 w-6 text-violet-400" />
+            <div className="flex items-center gap-3.5">
+              <TeamLogo teamName={team?.teamName} logoId={team?.logoId} size={52} animate />
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
                   {team?.teamName}

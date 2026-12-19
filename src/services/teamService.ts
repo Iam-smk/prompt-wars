@@ -55,6 +55,7 @@ export async function fetchTeamById(teamId: string): Promise<TeamRecord | null> 
     teamCode: d.teamCode || '',
     collegeName: d.collegeName || '',
     programme: typeof d.programme === 'string' ? d.programme : undefined,
+    logoId: typeof d.logoId === 'string' && d.logoId ? d.logoId : undefined,
     captainUserId: d.captainUserId || '',
     captainEmail: d.captainEmail || '',
     participants: mapParticipants(d.participants),
@@ -76,6 +77,7 @@ export async function fetchAllTeams(): Promise<TeamRecord[]> {
       teamCode: d.teamCode || '',
       collegeName: d.collegeName || '',
       programme: typeof d.programme === 'string' ? d.programme : undefined,
+      logoId: typeof d.logoId === 'string' && d.logoId ? d.logoId : undefined,
       captainUserId: d.captainUserId || '',
       captainEmail: d.captainEmail || '',
       participants: mapParticipants(d.participants),
@@ -92,7 +94,7 @@ export async function updateTeamRecord(
   updates: Partial<
     Pick<
       TeamRecord,
-      'teamName' | 'collegeName' | 'programme' | 'status' | 'teamCode' | 'participants'
+      'teamName' | 'collegeName' | 'programme' | 'logoId' | 'status' | 'teamCode' | 'participants'
     >
   >
 ): Promise<void> {

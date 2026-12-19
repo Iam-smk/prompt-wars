@@ -34,6 +34,7 @@ export interface TeamRecord {
   teamCode: string;
   collegeName: string;
   programme?: string;
+  logoId?: string;
   captainUserId: string;
   captainEmail: string;
   participants?: TeamParticipants;

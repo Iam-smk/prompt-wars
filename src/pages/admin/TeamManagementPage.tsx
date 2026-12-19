@@ -22,6 +22,8 @@ import { Input, Textarea } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { TeamStatusBadge } from '@/components/shared/StatusBadge';
+import { TeamLogo } from '@/components/shared/TeamLogo';
+import { LOT_IDENTITIES } from '@/data/lotIdentities';
 import { adminProvisionTeamAccount } from '@/firebase/auth';
 import {
   deleteTeamAndData,
@@ -76,6 +78,7 @@ export function TeamManagementPage() {
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newCode, setNewCode] = useState('');
+  const [newLogoId, setNewLogoId] = useState('');
 
   // Edit Team Modal
   const [editingTeam, setEditingTeam] = useState<TeamRecord | null>(null);
@@ -83,6 +86,7 @@ export function TeamManagementPage() {
   const [editCollege, setEditCollege] = useState('');
   const [editProgramme, setEditProgramme] = useState('');
   const [editCode, setEditCode] = useState('');
+  const [editLogoId, setEditLogoId] = useState('');
   const [editP1, setEditP1] = useState('');
   const [editP2, setEditP2] = useState('');
   const [editP3, setEditP3] = useState('');
@@ -157,6 +161,7 @@ export function TeamManagementPage() {
         email: newEmail,
         password: newPassword,
         teamCode: newCode || undefined,
+        logoId: newLogoId || undefined,
         participants: {
           participant1: newCaptain,
           participant2: newParticipant2,
@@ -187,6 +192,7 @@ export function TeamManagementPage() {
       setNewEmail('');
       setNewPassword('');
       setNewCode('');
+      setNewLogoId('');
       await loadTeams();
     } catch (err) {
       showToast('Team creation failed', {
@@ -204,6 +210,7 @@ export function TeamManagementPage() {
     setEditCollege(team.collegeName);
     setEditProgramme(team.programme || '');
     setEditCode(team.teamCode);
+    setEditLogoId(team.logoId || '');
     setEditP1(team.participants?.participant1 || '');
     setEditP2(team.participants?.participant2 || '');
     setEditP3(team.participants?.participant3 || '');
@@ -219,6 +226,7 @@ export function TeamManagementPage() {
         collegeName: editCollege.trim(),
         programme: editProgramme.trim(),
         teamCode: editCode.trim(),
+        logoId: editLogoId,
         participants: {
           participant1: editP1.trim(),
           participant2: editP2.trim(),
@@ -310,6 +318,7 @@ export function TeamManagementPage() {
           programme: item.programme,
           captainName: item.captainName,
           customTeamId: item.teamId || undefined,
+          logoId: item.logoId,
           participants: item.participants,
           participantDetails: item.participantDetails,
         });
@@ -543,8 +552,13 @@ export function TeamManagementPage() {
                         </td>
                         <td className="px-4 py-3.5 font-mono text-cyan-300">{t.teamCode}</td>
                         <td className="px-4 py-3.5">
-                          <p className="font-semibold text-white">{t.teamName}</p>
-                          <p className="text-[10px] font-mono text-slate-500">{t.teamId}</p>
+                          <div className="flex items-center gap-3">
+                            <TeamLogo teamName={t.teamName} logoId={t.logoId} size={34} />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-white">{t.teamName}</p>
+                              <p className="text-[10px] font-mono text-slate-500">{t.teamId}</p>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-3.5 text-slate-300">
                           {[
@@ -705,10 +719,15 @@ export function TeamManagementPage() {
                       {parsedImport.teams.map((t, i) => (
                         <tr key={i}>
                           <td className="px-3 py-2">
-                            <p className="font-semibold text-white">{t.teamName}</p>
-                            <p className="font-mono text-[10px] text-slate-500">
-                              {t.teamId || 'auto-id'}
-                            </p>
+                            <div className="flex items-center gap-2.5">
+                              <TeamLogo teamName={t.teamName} logoId={t.logoId} size={30} />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-white">{t.teamName}</p>
+                                <p className="font-mono text-[10px] text-slate-500">
+                                  {t.teamId || 'auto-id'}
+                                </p>
+                              </div>
+                            </div>
                           </td>
                           <td className="px-3 py-2 text-cyan-300">{t.email}</td>
                           <td className="px-3 py-2 text-slate-300">{t.collegeName}</td>
@@ -955,6 +974,26 @@ export function TeamManagementPage() {
                 onChange={(e) => setNewParticipant3(e.target.value)}
               />
             </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                Team Emblem (Auto-matched from name if blank)
+              </label>
+              <div className="flex items-center gap-3">
+                <TeamLogo teamName={newTeamName} logoId={newLogoId || undefined} size={38} animate />
+                <select
+                  value={newLogoId}
+                  onChange={(e) => setNewLogoId(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
+                >
+                  <option value="">Auto-match from team name</option>
+                  {LOT_IDENTITIES.map((lot) => (
+                    <option key={lot.id} value={lot.id}>
+                      {lot.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <Input
               label="Captain Login Email"
               type="email"
@@ -1013,6 +1052,26 @@ export function TeamManagementPage() {
               value={editCode}
               onChange={(e) => setEditCode(e.target.value)}
             />
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium uppercase tracking-wider text-slate-300">
+                Team Emblem
+              </label>
+              <div className="flex items-center gap-3">
+                <TeamLogo teamName={editName} logoId={editLogoId || undefined} size={38} animate />
+                <select
+                  value={editLogoId}
+                  onChange={(e) => setEditLogoId(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
+                >
+                  <option value="">Auto-match from team name</option>
+                  {LOT_IDENTITIES.map((lot) => (
+                    <option key={lot.id} value={lot.id}>
+                      {lot.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Input
                 label="Participant 1"

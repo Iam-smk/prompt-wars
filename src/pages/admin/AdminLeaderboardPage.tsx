@@ -6,6 +6,7 @@ import { AdminLayout } from '@/components/layouts/AdminLayout';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllTeams } from '@/services/teamService';
 import { fetchAllRounds } from '@/services/roundService';
 import {
@@ -246,8 +247,17 @@ export function AdminLeaderboardPage() {
                           )}
                         </td>
                         <td className="px-5 py-3.5">
-                          <p className="font-semibold text-white">{row.team.teamName}</p>
-                          <p className="text-xs text-slate-400">{row.team.collegeName}</p>
+                          <div className="flex items-center gap-3">
+                            <TeamLogo
+                              teamName={row.team.teamName}
+                              logoId={row.team.logoId}
+                              size={34}
+                            />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-white">{row.team.teamName}</p>
+                              <p className="text-xs text-slate-400">{row.team.collegeName}</p>
+                            </div>
+                          </div>
                         </td>
                         {rounds.map((r) => (
                           <td key={r.roundId} className="px-5 py-3.5 text-right font-mono text-slate-300">

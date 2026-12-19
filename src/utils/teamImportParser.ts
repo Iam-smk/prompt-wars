@@ -1,8 +1,10 @@
 import type { ParticipantDetail, TeamParticipants } from '@/types';
+import { findLotIdentity } from '@/data/lotIdentities';
 
 export interface ParsedImportTeam {
   teamId: string;
   teamName: string;
+  logoId?: string;
   email: string;
   collegeName: string;
   programme: string;
@@ -147,10 +149,21 @@ export function parseTeamImportJson(rawText: string): TeamImportParseResult {
     }
 
     const captainName = participant1 || teamName;
+    const explicitLogo =
+      typeof item.logoId === 'string'
+        ? item.logoId
+        : typeof item.lotId === 'string'
+        ? item.lotId
+        : typeof item.lotName === 'string'
+        ? item.lotName
+        : '';
+    const resolvedLogo =
+      findLotIdentity(explicitLogo)?.id || findLotIdentity(teamName)?.id;
 
     teams.push({
       teamId,
       teamName,
+      logoId: resolvedLogo,
       email,
       collegeName: collegeName || 'Registered Institution',
       programme,
