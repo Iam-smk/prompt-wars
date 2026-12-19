@@ -285,11 +285,7 @@ function buildPublicApiMembers(team: TeamRecord): PublicApiMemberEntry[] {
   }));
 }
 
-/**
- * Publishes the canonical JSON API snapshot (publicApi/results) matching
- * the external main app consumption schema.
- */
-export async function syncPublicApiResults(params: {
+export interface PublicApiBuildParams {
   teams: TeamRecord[];
   evaluations: EvaluationRecord[];
   winnerTeamId: string | null;
@@ -298,7 +294,14 @@ export async function syncPublicApiResults(params: {
   eventName?: string;
   organizer?: string;
   confirmedAt?: string | null;
-}): Promise<PublicApiResultsPayload> {
+}
+
+/**
+ * Builds the canonical schemaVersion 1 JSON results payload for /api/results and JSON export.
+ */
+export function buildPublicApiResultsPayload(
+  params: PublicApiBuildParams
+): PublicApiResultsPayload {
   const { teams, evaluations, winnerTeamId, runnerTeamId } = params;
   const exportedAt = new Date().toISOString();
   const hasWinnerOrRunner = Boolean(winnerTeamId || runnerTeamId);
@@ -394,7 +397,7 @@ export async function syncPublicApiResults(params: {
     return item.entry;
   });
 
-  const payload: PublicApiResultsPayload = {
+  return {
     schemaVersion: 1,
     eventId: (params.eventId || 'prompt-wars').trim() || 'prompt-wars',
     eventName: (params.eventName || 'PROMPT WARS').trim() || 'PROMPT WARS',
@@ -412,7 +415,16 @@ export async function syncPublicApiResults(params: {
     },
     teams: entries,
   };
+}
 
+/**
+ * Publishes the canonical JSON API snapshot (publicApi/results) matching
+ * the external main app consumption schema.
+ */
+export async function syncPublicApiResults(
+  params: PublicApiBuildParams
+): Promise<PublicApiResultsPayload> {
+  const payload = buildPublicApiResultsPayload(params);
   await setDoc(doc(db, 'publicApi', 'results'), payload);
   return payload;
 }

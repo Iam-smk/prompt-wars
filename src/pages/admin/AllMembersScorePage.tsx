@@ -7,6 +7,7 @@ import {
   Code2,
   Copy,
   Crown,
+  Download,
   ExternalLink,
   Medal,
   RefreshCw,
@@ -25,11 +26,13 @@ import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllTeams } from '@/services/teamService';
 import { fetchAllRounds } from '@/services/roundService';
 import {
+  buildPublicApiResultsPayload,
   fetchAllEvaluations,
   syncPublicApiResults,
 } from '@/services/evaluationService';
 import { fetchContestSettings, updateContestSettings } from '@/services/contestService';
 import { recordAuditLog } from '@/services/auditService';
+import { downloadJsonFile } from '@/utils/csv';
 import type {
   EvaluationRecord,
   PublicApiResultsPayload,
@@ -259,6 +262,26 @@ export function AllMembersScorePage() {
     }
   };
 
+  const handleDownloadJson = () => {
+    const safeEventId = eventId.trim() || 'prompt-wars';
+    const payload = buildPublicApiResultsPayload({
+      teams,
+      evaluations,
+      winnerTeamId,
+      runnerTeamId,
+      eventId: safeEventId,
+      eventName: eventName.trim() || 'PROMPT WARS',
+      organizer: organizer.trim() || 'DEXUS',
+      confirmedAt: winnerConfirmedAt,
+    });
+    const fileSlug = safeEventId
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    downloadJsonFile(`${fileSlug || 'prompt-wars'}-results.json`, payload);
+    showToast('Results JSON downloaded', { variant: 'success' });
+  };
+
   const winnerRow = rows.find((r) => r.isWinner) || null;
   const runnerRow = rows.find((r) => r.isRunner) || null;
 
@@ -280,6 +303,10 @@ export function AllMembersScorePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Button variant="outline" onClick={handleDownloadJson} disabled={loading}>
+              <Download className="h-4 w-4" />
+              <span>Export JSON</span>
+            </Button>
             <Button
               variant="outline"
               loading={syncing}

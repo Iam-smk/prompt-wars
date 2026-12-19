@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFirestoreRestValue, formatPublicResultsJson } from '../api/results';
+import { buildPublicApiResultsPayload } from '../src/services/evaluationService';
 
 describe('Public Results JSON API (/api/results)', () => {
   it('decodes canonical schemaVersion 1 Firestore REST fields cleanly', () => {
@@ -206,6 +207,82 @@ describe('Public Results JSON API (/api/results)', () => {
     expect(formatted.teams[0].award).toMatchObject({
       prizePosition: 'first',
       overallPoints: 20,
+      winnerConfirmed: true,
+    });
+  });
+
+  it('builds canonical schemaVersion 1 export JSON with prompt-wars event metadata', () => {
+    const payload = buildPublicApiResultsPayload({
+      eventId: 'prompt-wars',
+      eventName: 'PROMPT WARS',
+      organizer: 'DEXUS',
+      winnerTeamId: 't1',
+      runnerTeamId: 't2',
+      teams: [
+        {
+          teamId: 't1',
+          teamName: 'PHOENIX',
+          teamCode: 'PW-01',
+          logoId: 'phoenix',
+          collegeName: 'ANJAC',
+          programme: 'M.Sc CS',
+          captainUserId: 'u1',
+          captainEmail: 'harish@gmail.com',
+          participants: { participant1: 'harish', participant2: '', participant3: '' },
+          status: 'active',
+        },
+        {
+          teamId: 't2',
+          teamName: 'METEORS',
+          teamCode: 'PW-02',
+          collegeName: 'ANJAC',
+          programme: 'BCA',
+          captainUserId: 'u2',
+          captainEmail: 'me3@gmail.com',
+          participants: { participant1: 'ciri', participant2: '', participant3: '' },
+          status: 'active',
+        },
+      ],
+      evaluations: [
+        {
+          evaluationId: 't1_r1',
+          teamId: 't1',
+          teamName: 'PHOENIX',
+          roundId: 'r1',
+          roundName: 'Prompt Sprint',
+          submissionId: 't1_r1',
+          criteriaScores: { clarity: 20 },
+          totalScore: 95,
+          maxTotalScore: 100,
+          judgeComments: '',
+          evaluationStatus: 'finalized',
+          releasedToTeam: false,
+          evaluatedBy: 'admin1',
+          evaluatedByEmail: 'admin@test.com',
+          evaluatedAt: '2026-12-19T10:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.eventId).toBe('prompt-wars');
+    expect(payload.eventName).toBe('PROMPT WARS');
+    expect(payload.resultStatus).toBe('confirmed');
+    expect(payload.competition).toEqual({
+      totalTeams: 2,
+      maximumJudgeScore: 100,
+      prizes: { first: 20, second: 10, others: 0 },
+    });
+    expect(payload.teams[0]).toMatchObject({
+      teamName: 'PHOENIX',
+      teamKey: 'phoenix',
+      registration: { collegeName: 'ANJAC', department: 'M.Sc CS', registrationStatus: 'registered' },
+      judging: { judgeScore: 95, rank: 1, scoringStatus: 'completed', detailsAvailable: true },
+      award: { prizePosition: 'first', overallPoints: 20, winnerConfirmed: true },
+    });
+    expect(payload.teams[1].award).toMatchObject({
+      prizePosition: 'second',
+      overallPoints: 10,
       winnerConfirmed: true,
     });
   });

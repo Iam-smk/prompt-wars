@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Globe, Lock, Medal, RefreshCw, Trophy } from 'lucide-react';
+import { Download, Globe, Lock, Medal, RefreshCw, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { AdminLayout } from '@/components/layouts/AdminLayout';
@@ -10,11 +10,13 @@ import { TeamLogo } from '@/components/shared/TeamLogo';
 import { fetchAllTeams } from '@/services/teamService';
 import { fetchAllRounds } from '@/services/roundService';
 import {
+  buildPublicApiResultsPayload,
   fetchAllEvaluations,
   syncPublishedLeaderboard,
 } from '@/services/evaluationService';
 import { fetchContestSettings, updateContestSettings } from '@/services/contestService';
 import { recordAuditLog } from '@/services/auditService';
+import { downloadJsonFile } from '@/utils/csv';
 import type {
   ContestSettings,
   EvaluationRecord,
@@ -145,6 +147,30 @@ export function AdminLeaderboardPage() {
     }
   };
 
+  const handleExportJson = () => {
+    const activeTeams = teams.filter((t) => t.status === 'active');
+    const safeEventId = (contest?.eventId || 'prompt-wars').trim() || 'prompt-wars';
+    const payload = buildPublicApiResultsPayload({
+      teams: activeTeams,
+      evaluations,
+      winnerTeamId: contest?.winnerTeamId || null,
+      runnerTeamId: contest?.runnerTeamId || null,
+      eventId: safeEventId,
+      eventName: contest?.eventName || contest?.title || 'PROMPT WARS',
+      organizer: contest?.organizer || 'DEXUS',
+      confirmedAt: contest?.winnerConfirmedAt || null,
+    });
+    const fileSlug = safeEventId
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    downloadJsonFile(`${fileSlug || 'prompt-wars'}-results.json`, payload);
+    showToast('Results JSON downloaded', {
+      description: `Exported ${payload.teams.length} team(s) for ${payload.eventName} (${payload.eventId}).`,
+      variant: 'success',
+    });
+  };
+
   return (
     <AdminLayout>
       <div className="space-y-6">
@@ -162,6 +188,10 @@ export function AdminLeaderboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Button variant="outline" onClick={handleExportJson} disabled={loading}>
+              <Download className="h-4 w-4" />
+              <span>Export JSON</span>
+            </Button>
             <Button variant="outline" loading={publishing} onClick={handlePublishSnapshot}>
               <RefreshCw className="h-4 w-4" />
               <span>Sync Public Snapshot</span>
@@ -187,9 +217,15 @@ export function AdminLeaderboardPage() {
 
         <Card className="overflow-hidden">
           <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge variant={contest?.publicLeaderboardEnabled ? 'success' : 'default'}>
                 Public Status: {contest?.publicLeaderboardEnabled ? 'Published' : 'Hidden'}
+              </Badge>
+              <Badge variant="violet">
+                {contest?.eventName || 'PROMPT WARS'}
+              </Badge>
+              <Badge variant="cyan">
+                ID: {contest?.eventId || 'prompt-wars'}
               </Badge>
             </div>
             <select
